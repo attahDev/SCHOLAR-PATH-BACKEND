@@ -17,7 +17,7 @@ export async function setPreferences(db: Db, userId: string, p: PreferencesInput
      on conflict (user_id) do update set
        target_degree_level = coalesce($2, preferences.target_degree_level), study_mode = coalesce($3, preferences.study_mode),
        delivery_pref = coalesce($4, preferences.delivery_pref), funding_pref = coalesce($5, preferences.funding_pref),
-       max_tuition_eur = $6, max_annual_total_eur = $7, available_funds_eur = coalesce($8, preferences.available_funds_eur),
+       max_tuition_eur = coalesce($6, preferences.max_tuition_eur), max_annual_total_eur = coalesce($7, preferences.max_annual_total_eur), available_funds_eur = coalesce($8, preferences.available_funds_eur),
        monthly_living_budget_eur = coalesce($9, preferences.monthly_living_budget_eur),
        anywhere = coalesce($10, preferences.anywhere), career_interests = coalesce($11, preferences.career_interests)`,
     [userId, p.targetDegreeLevel ?? null, p.studyMode ?? null, p.deliveryPref ?? null, p.fundingPref ?? null,

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "migrate": "tsx src/cli-migrate.ts",
-    "test": "tsx test/foundations.test.ts && tsx test/catalog.test.ts && tsx test/profile.test.ts"
+    "test": "tsx test/foundations.test.ts && tsx test/catalog.test.ts && tsx test/profile.test.ts && tsx test/decision.test.ts"
   },
   "dependencies": { "pg": "^8.11.0" },
   "devDependencies": {

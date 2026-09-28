@@ -2,7 +2,7 @@
 
 A backend for a platform that matches students against Master's programs and scholarships based on
 their academic profile, budget, destination and funding needs — and explains every match instead of
-returning a mystery score. Built test-first: 133 tests, all running in-memory (no database needed to
+returning a mystery score. Built test-first: 166 tests, all running in-memory (no database needed to
 verify the logic).
 
 **Live prototype (UI, sample data):** see `/prototype` — a single-file HTML app used to validate the
@@ -54,16 +54,37 @@ npm test                              # everything, in-memory, no setup required
 DATABASE_URL=postgres://... npm run migrate   # apply to a real Postgres instance
 ```
 
+## The matching engine (`src/decision/`)
+
+This is the core of the product, ported from the HTML prototype (`/prototype`) to real backend code
+against the real schema. The design choices it encodes:
+
+- **Eligibility and fit are computed separately and never collapsed into one score.**
+  `computeDecision()` returns an `eligibility` label (`Eligible` / `Potentially Eligible` /
+  `Not Eligible` / `Unknown`) and five independent `fit` dimensions (Academic, Financial, Funding,
+  Language, Geographic), each with its own band and confidence. A single ranking number exists
+  internally (`rankKey`) purely for sorting — it is never meant to be shown to a user as "your match %".
+- **Verification gates every requirement outcome.** A requirement that looks *unmet* on data that
+  hasn't been verified becomes `unknown`, not a rejection — see `gateByVerification()` in
+  `requirements.ts`. Only a verified fact can produce `Not Eligible`.
+- **Funding is only subtracted from cost once it's verified** (`computeNetCost()` in `fit.ts`) —
+  an unverified scholarship amount is visible to the user but doesn't quietly lower the price.
+- **The pathway engine (`pathways.ts`) never returns a dead end.** If the goal opportunity is
+  `Not Eligible`, it searches related, currently-active opportunities and returns only ones that
+  are themselves eligible, each labelled with why it's a plausible alternative.
+- 33 integration tests build real students, requirements and verification states end-to-end and check
+  the engine against specific, numbered expectations (`test/decision.test.ts`) — including two real
+  bugs the tests caught: a partial-preferences update silently nulling out a saved budget, and a test
+  fixture whose GPA threshold accidentally fell inside the "indicative conversion" tolerance band.
+
 ## What's built vs. what's next
 
 Built: reference data (grading systems, field taxonomy, 88 countries), entitlements, job queue,
-catalog intake with field-level verification and deduplication, and the student profile module
-(onboarding, GPA calculator with an append-only history, indicative GPA conversion, language tests,
-documents, preferences, completeness scoring).
+catalog intake with field-level verification and deduplication, the student profile module, and the
+matching/decision engine described above.
 
-Not yet built: the decision/matching engine as backend code (it exists and is tested inside the HTML
-prototype — see `/prototype` — and porting it is the next module), HTTP API layer, notifications,
-and billing provider integration.
+Not yet built: an HTTP API layer over these modules, notifications, billing provider integration,
+and the frontend (the HTML prototype in `/prototype` is a design/validation tool, not the product UI).
 
 ## Background
 
