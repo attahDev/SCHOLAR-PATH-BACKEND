@@ -2,7 +2,7 @@
 
 A backend for a platform that matches students against Master's programs and scholarships based on
 their academic profile, budget, destination and funding needs — and explains every match instead of
-returning a mystery score. Built test-first: 230 tests, all running in-memory (no database needed to
+returning a mystery score. Built test-first: 265 tests, all running in-memory (no database needed to
 verify the logic).
 
 **Live prototype (UI, sample data):** see `/prototype` — a single-file HTML app used to validate the
@@ -126,16 +126,33 @@ tracker with readiness scoring, side-by-side comparison, and a thin HTTP API ove
 - Delivery is behind a `Sender` interface so a real provider (SES, WhatsApp Business API) can be
   dropped in later without touching the trigger or queueing logic; tests use a `RecordingSender`.
 
+## Authentication (`src/auth/`)
+
+- **Passwords are hashed with scrypt** (salted, timing-safe comparison on verify), stored in a
+  self-describing format (`scrypt$salt$hash`) so the algorithm can change later without breaking
+  existing accounts.
+- **Sessions are opaque bearer tokens.** Only a SHA-256 hash of the token is ever stored — a
+  database leak alone can't be replayed as a working session.
+- **Login failures are rate-limited per email**, not per IP, and — deliberately — a wrong password
+  and a nonexistent email return the exact same error, so failed logins can't be used to enumerate
+  which emails have accounts.
+- **Changing your password logs out every other session**, including one an attacker might be
+  holding.
+- The HTTP API (`src/api/server.ts`) now requires a real `Authorization: Bearer <token>` on every
+  route except `/health`, `/auth/register`, and `/auth/login` — the earlier `x-user-id` trusted
+  header is gone.
+
 ## What's built vs. what's next
 
 Built: reference data, entitlements, job queue, catalog intake with field-level verification,
 the student profile module, the matching/decision engine, saved opportunities, the application
-tracker with readiness scoring, side-by-side comparison, a thin HTTP API, and the notification
-system (preferences, idempotent triggers, rate-limited sending).
+tracker with readiness scoring, side-by-side comparison, a thin HTTP API secured with real
+password-based authentication, and the notification system.
 
-Not yet built, by design (deferred, not forgotten): real authentication (the API trusts an
-`x-user-id` header), billing provider integration (Stripe or similar), and the frontend (the HTML
-prototype in `/prototype` is a design/validation tool, not the product UI).
+Not yet built, by design (deferred, not forgotten): billing provider integration (Stripe or
+similar), OAuth/Google sign-in (the `auth_provider` column already anticipates it), password-reset
+flow, and the frontend (the HTML prototype in `/prototype` is a design/validation tool, not the
+product UI).
 
 ## Background
 

@@ -11,11 +11,12 @@ import { AppsError } from "../apps/common.js";
 import { setPreference } from "../notify/preferences.js";
 import { markRead } from "../notify/dispatch.js";
 import { ProfileError } from "../profile/common.js";
+import { register, login, logout, changePassword, sessionUser, AuthError } from "../auth/service.js";
 
 /**
- * Deliberately minimal: no framework, no real auth. `x-user-id` stands in for a verified session
- * until real auth is wired up. Every handler is a thin wrapper around a tested service function --
- * this file has (almost) no business logic of its own, on purpose.
+ * Real bearer-token auth: POST /auth/login returns an opaque token; every other route requires
+ * `Authorization: Bearer <token>`, verified against the sessions table (see src/auth/service.ts).
+ * `/health`, `/auth/register` and `/auth/login` are the only routes that don't require a session.
  */
 type Handler = (db: Db, userId: string, req: IncomingMessage, params: Record<string, string>, query: URLSearchParams) => Promise<{ status: number; body: unknown }>;
 interface Route { method: string; pattern: RegExp; keys: string[]; handler: Handler }
@@ -29,8 +30,19 @@ function route(method: string, path: string, handler: Handler): Route {
 const ok = (status: number, body: unknown) => ({ status, body });
 const asInt = (s: string) => { const n = Number(s); if (!Number.isInteger(n)) throw new AppsError("INVALID", `Expected an integer, got "${s}"`); return n; };
 
-const routes: Route[] = [
+const publicRoutes: Route[] = [
   route("GET", "/health", async () => ok(200, { status: "ok" })),
+  route("POST", "/auth/register", async (db, _u, req) => { const b = await body(req); return ok(201, await register(db, b.email, b.password)); }),
+  route("POST", "/auth/login", async (db, _u, req) => {
+    const b = await body(req);
+    const r = await login(db, b.email, b.password, new Date(), req.headers["user-agent"] as string | undefined);
+    return ok(200, { token: r.token, userId: r.userId, role: r.role, expiresAt: r.expiresAt });
+  }),
+];
+
+const routes: Route[] = [
+  route("POST", "/auth/logout", async (db, _u, req) => { const t = bearerToken(req); if (t) await logout(db, t); return ok(200, { loggedOut: true }); }),
+  route("POST", "/auth/change-password", async (db, u, req) => { const b = await body(req); await changePassword(db, u, b.currentPassword, b.newPassword); return ok(200, { changed: true }); }),
   route("GET", "/profile/completeness", async (db, u) => ok(200, await profileCompleteness(db, u))),
   route("GET", "/dashboard", async (db, u, _r, _p, q) => ok(200, { results: await dashboardFor(db, u, Number(q.get("limit") ?? 20)) })),
   route("GET", "/opportunities/:id/readiness", async (db, u, _r, p) => ok(200, await projectedReadiness(db, u, asInt(p.id)))),
@@ -56,27 +68,42 @@ async function body(req: IncomingMessage): Promise<any> {
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new AppsError("INVALID", "Malformed JSON body"); }
 }
 
-const errorStatus = (e: unknown) => e instanceof AppsError && e.code === "NOT_FOUND" ? 404
+const errorStatus = (e: unknown) =>
+  e instanceof AuthError && e.code === "EMAIL_TAKEN" ? 409
+  : e instanceof AuthError && (e.code === "INVALID_CREDENTIALS" || e.code === "LOCKED_OUT") ? 401
+  : e instanceof AuthError ? 400
+  : e instanceof AppsError && e.code === "NOT_FOUND" ? 404
   : e instanceof AppsError && e.code === "LIMIT_REACHED" ? 402
   : e instanceof AppsError || e instanceof ProfileError ? 400 : 500;
+const bearerToken = (req: IncomingMessage): string | null => { const h = req.headers.authorization; return h?.startsWith("Bearer ") ? h.slice(7) : null; };
 
 export function createApiServer(db: Db) {
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const userId = req.headers["x-user-id"] as string | undefined;
     const url = new URL(req.url ?? "/", "http://internal");
     res.setHeader("content-type", "application/json");
-    if (!userId && url.pathname !== "/health") { res.writeHead(401); res.end(JSON.stringify({ error: "Missing x-user-id header" })); return; }
-    for (const r of routes) {
-      if (r.method !== req.method) continue;
-      const m = url.pathname.match(r.pattern);
-      if (!m) continue;
-      const params = Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]]));
+    const respond = async (r: Route, userId: string, params: Record<string, string>) => {
       try {
-        const { status, body: respBody } = await r.handler(db, userId!, req, params, url.searchParams);
+        const { status, body: respBody } = await r.handler(db, userId, req, params, url.searchParams);
         res.writeHead(status); res.end(JSON.stringify(respBody));
       } catch (e: any) {
         res.writeHead(errorStatus(e)); res.end(JSON.stringify({ error: e?.message ?? "Internal error", code: e?.code }));
       }
+    };
+    for (const r of publicRoutes) {
+      if (r.method !== req.method) continue;
+      const m = url.pathname.match(r.pattern);
+      if (!m) continue;
+      await respond(r, "", Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]])));
+      return;
+    }
+    for (const r of routes) {
+      if (r.method !== req.method) continue;
+      const m = url.pathname.match(r.pattern);
+      if (!m) continue;
+      const token = bearerToken(req);
+      const session = token ? await sessionUser(db, token) : null;
+      if (!session) { res.writeHead(401); res.end(JSON.stringify({ error: "Missing or invalid bearer token" })); return; }
+      await respond(r, session.userId, Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]])));
       return;
     }
     res.writeHead(404); res.end(JSON.stringify({ error: "Not found" }));
