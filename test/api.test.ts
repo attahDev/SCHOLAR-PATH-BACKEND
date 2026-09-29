@@ -64,6 +64,11 @@ check("GET /profile/completeness returns a score", typeof (completeness.body as 
 const missingCompare = await api("GET", "/compare?ids=999999,999998");
 check("comparing opportunities that don't exist fails cleanly, not with a 500", missingCompare.status >= 400 && missingCompare.status < 500, String(missingCompare.status));
 
+const prefUpdate = await api("PUT", "/notification-prefs/whatsapp/deadline", { body: { enabled: true } });
+check("PUT /notification-prefs/:channel/:type updates a preference", prefUpdate.status === 200);
+const notifs = await api("GET", "/notifications");
+check("GET /notifications returns a list (possibly empty)", Array.isArray((notifs.body as any).notifications));
+
 server.close();
 console.log(`\n${total - failures}/${total} passed`);
 process.exit(failures ? 1 : 0);

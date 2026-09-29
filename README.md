@@ -2,7 +2,7 @@
 
 A backend for a platform that matches students against Master's programs and scholarships based on
 their academic profile, budget, destination and funding needs — and explains every match instead of
-returning a mystery score. Built test-first: 206 tests, all running in-memory (no database needed to
+returning a mystery score. Built test-first: 230 tests, all running in-memory (no database needed to
 verify the logic).
 
 **Live prototype (UI, sample data):** see `/prototype` — a single-file HTML app used to validate the
@@ -108,9 +108,34 @@ Built: reference data, entitlements, job queue, catalog intake with field-level 
 the student profile module, the matching/decision engine, saved opportunities, the application
 tracker with readiness scoring, side-by-side comparison, and a thin HTTP API over all of it.
 
-Not yet built: real authentication (the API trusts an `x-user-id` header), notifications
-(email/WhatsApp/digests), billing provider integration (Stripe or similar), and the frontend
-(the HTML prototype in `/prototype` is a design/validation tool, not the product UI).
+## Notifications (`src/notify/`)
+
+- **Idempotent by construction.** Every notification is keyed by `(user, channel, type, entity,
+  day_bucket)` with a real unique constraint, so a deadline reminder for the same threshold, a
+  digest for the same ISO week, or a "new match" alert for the same opportunity can never be queued
+  twice, no matter how many times the trigger runs. This caught a real, easy-to-miss bug during
+  testing: Postgres treats `NULL <> NULL` even inside a unique index, so a digest's `entity_id`
+  (which has no single entity) has to be an empty string, not `null`, or the uniqueness check
+  silently does nothing and duplicates slip through.
+- **WhatsApp is off by default**, per the product docs — it needs its own opt-in and business-API
+  setup, so only email and in-app are on out of the box.
+- **A daily send cap per channel** ties into the same "don't send generic spam" principle from the
+  product docs; anything over the cap is recorded as `skipped`, not silently dropped or lost.
+- **The digest only sends when there's something to report** — a quiet week produces no notification
+  at all, rather than an empty "0 new opportunities" email.
+- Delivery is behind a `Sender` interface so a real provider (SES, WhatsApp Business API) can be
+  dropped in later without touching the trigger or queueing logic; tests use a `RecordingSender`.
+
+## What's built vs. what's next
+
+Built: reference data, entitlements, job queue, catalog intake with field-level verification,
+the student profile module, the matching/decision engine, saved opportunities, the application
+tracker with readiness scoring, side-by-side comparison, a thin HTTP API, and the notification
+system (preferences, idempotent triggers, rate-limited sending).
+
+Not yet built, by design (deferred, not forgotten): real authentication (the API trusts an
+`x-user-id` header), billing provider integration (Stripe or similar), and the frontend (the HTML
+prototype in `/prototype` is a design/validation tool, not the product UI).
 
 ## Background
 

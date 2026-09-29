@@ -8,6 +8,8 @@ import { readinessForApplication, projectedReadiness } from "../apps/readiness.j
 import { compareOpportunities } from "../apps/compare.js";
 import { profileCompleteness } from "../profile/completeness.js";
 import { AppsError } from "../apps/common.js";
+import { setPreference } from "../notify/preferences.js";
+import { markRead } from "../notify/dispatch.js";
 import { ProfileError } from "../profile/common.js";
 
 /**
@@ -41,6 +43,9 @@ const routes: Route[] = [
   route("PATCH", "/applications/:id", async (db, u, req, p) => { const b = await body(req); await setApplicationStatus(db, u, asInt(p.id), b.status, b.notes); return ok(200, { updated: true }); }),
   route("POST", "/applications/:id/refresh", async (db, u, _r, p) => { await refreshChecklist(db, asInt(p.id)); return ok(200, { refreshed: true }); }),
   route("GET", "/applications/:id/readiness", async (db, u, _r, p) => ok(200, await readinessForApplication(db, asInt(p.id)))),
+  route("GET", "/notifications", async (db, u) => ok(200, { notifications: await (async () => (await db.query(`select id, channel, type, payload, status, created_at, sent_at, read_at from notifications where user_id=$1 order by created_at desc limit 50`, [u])).rows)() })),
+  route("POST", "/notifications/:id/read", async (db, u, _r, p) => { await markRead(db, u, asInt(p.id)); return ok(200, { read: true }); }),
+  route("PUT", "/notification-prefs/:channel/:type", async (db, u, req, p) => { const b = await body(req); await setPreference(db, u, p.channel, p.type, !!b.enabled); return ok(200, { updated: true }); }),
   route("GET", "/compare", async (db, u, _r, _p, q) => ok(200, await compareOpportunities(db, u, (q.get("ids") ?? "").split(",").filter(Boolean).map(asInt)))),
 ];
 
