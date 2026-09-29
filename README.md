@@ -2,7 +2,7 @@
 
 A backend for a platform that matches students against Master's programs and scholarships based on
 their academic profile, budget, destination and funding needs — and explains every match instead of
-returning a mystery score. Built test-first: 166 tests, all running in-memory (no database needed to
+returning a mystery score. Built test-first: 206 tests, all running in-memory (no database needed to
 verify the logic).
 
 **Live prototype (UI, sample data):** see `/prototype` — a single-file HTML app used to validate the
@@ -83,8 +83,34 @@ Built: reference data (grading systems, field taxonomy, 88 countries), entitleme
 catalog intake with field-level verification and deduplication, the student profile module, and the
 matching/decision engine described above.
 
-Not yet built: an HTTP API layer over these modules, notifications, billing provider integration,
-and the frontend (the HTML prototype in `/prototype` is a design/validation tool, not the product UI).
+## The application layer (`src/apps/`, `src/api/`)
+
+- **Saved opportunities respect the Free plan's cap** via the same `consume()` from `entitlements.ts`
+  used everywhere else -- saving is a no-op if already saved, and the limit is only spent on a
+  genuinely new save, tested by exhausting a Free user's 10-save lifetime limit and confirming the
+  11th is rejected with `LIMIT_REACHED`.
+- **The application tracker builds its checklist from the opportunity's own requirements** (documents,
+  language tests) plus the always-needed core documents, checked against the student's real uploads
+  and test scores at the moment tracking starts, and can be refreshed after a new upload.
+- **Readiness has two modes**: `readinessForApplication()` reads a tracked application's checklist;
+  `projectedReadiness()` computes the same thing for an opportunity the student hasn't started
+  tracking yet, with no database row required, per decision-logic-v2 §3.7.
+- **Comparison never declares a winner.** Missing data reads "Not provided" or "No published cutoff",
+  never a blank cell or an invented number.
+- **The HTTP layer is intentionally thin** — no framework, no ORM, `x-user-id` header standing in for
+  real auth. Every route handler is a few lines wrapping a tested function; the 13 API tests spin up
+  a real server on an ephemeral port and hit it with `fetch`, checking status codes (401 with no user,
+  400 on bad input, 404 on missing resources) rather than just "it returns 200".
+
+## What's built vs. what's next
+
+Built: reference data, entitlements, job queue, catalog intake with field-level verification,
+the student profile module, the matching/decision engine, saved opportunities, the application
+tracker with readiness scoring, side-by-side comparison, and a thin HTTP API over all of it.
+
+Not yet built: real authentication (the API trusts an `x-user-id` header), notifications
+(email/WhatsApp/digests), billing provider integration (Stripe or similar), and the frontend
+(the HTML prototype in `/prototype` is a design/validation tool, not the product UI).
 
 ## Background
 
