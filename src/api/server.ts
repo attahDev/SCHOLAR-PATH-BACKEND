@@ -77,10 +77,21 @@ const errorStatus = (e: unknown) =>
   : e instanceof AppsError || e instanceof ProfileError ? 400 : 500;
 const bearerToken = (req: IncomingMessage): string | null => { const h = req.headers.authorization; return h?.startsWith("Bearer ") ? h.slice(7) : null; };
 
+/** Comma-separated origins allowed to call this API from a browser (e.g. your Vercel deployment(s)).
+ *  Unset in dev = same-origin/non-browser tools only. Render: set ALLOWED_ORIGINS in the service's env vars. */
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS ?? "").split(",").map(s => s.trim()).filter(Boolean);
+
 export function createApiServer(db: Db) {
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://internal");
     res.setHeader("content-type", "application/json");
+    const origin = req.headers.origin;
+    if (origin && ALLOWED_ORIGINS.includes(origin)) {
+      res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("access-control-allow-headers", "content-type, authorization");
+      res.setHeader("access-control-allow-methods", "GET, POST, PATCH, DELETE, OPTIONS");
+    }
+    if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }   // CORS preflight
     const respond = async (r: Route, userId: string, params: Record<string, string>) => {
       try {
         const { status, body: respBody } = await r.handler(db, userId, req, params, url.searchParams);

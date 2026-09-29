@@ -1,0 +1,23 @@
+# Render Blueprint: creates the API web service and the background worker together.
+# Both point at the same Neon database via DATABASE_URL, set manually in each service's
+# environment (Neon's connection string isn't something to commit, even here).
+services:
+  - type: web
+    name: pathfinder-api
+    runtime: node
+    buildCommand: npm install && npm run migrate
+    startCommand: npx tsx src/serve.ts
+    envVars:
+      - key: DATABASE_URL
+        sync: false   # set manually in the Render dashboard from Neon's pooled connection string
+      - key: ALLOWED_ORIGINS
+        sync: false   # your Vercel URL(s), comma-separated
+
+  - type: worker
+    name: pathfinder-worker
+    runtime: node
+    buildCommand: npm install
+    startCommand: npx tsx src/worker.ts
+    envVars:
+      - key: DATABASE_URL
+        sync: false

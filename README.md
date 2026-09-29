@@ -161,3 +161,25 @@ students applying to study in Europe. I used it as a project to practice specify
 system precisely enough that the resulting code could be tested against explicit, written rules
 rather than "does this look right" — the fixtures in `test/` map directly to numbered rules in
 `docs/decision-logic-v2.md`.
+
+## Deploying (Render + Vercel + Neon)
+
+This backend needs **two** Render services, both pointed at the same Neon database:
+1. **Web service** (`src/serve.ts`) — the HTTP API.
+2. **Background worker** (`src/worker.ts`) — processes the job queue (profile changes trigger a
+   decision recompute here, not inline in the request) and runs the nightly notification sweep.
+   Without this running, saved profile edits never actually get re-matched.
+
+`render.yaml` defines both. On Render: New → Blueprint → point at this repo. Then set `DATABASE_URL`
+on both services (use Neon's **pooled** connection string — the host has `-pooler` in it) and
+`ALLOWED_ORIGINS` on the web service (your Vercel URL, e.g. `https://pathfinder.vercel.app`).
+
+The web service's build step runs `npm run migrate` automatically, so schema changes ship on deploy.
+
+**Still needed before this is a real deployment, not just a reachable one:**
+- An object storage provider (R2/S3) for document uploads — `documents.storage_ref` is a bare
+  string today, nothing writes an actual file to it yet.
+- A real `Sender` implementation in `src/notify/sender.ts` (Resend/Postmark/SES) — the worker
+  currently uses `RecordingSender`, which logs and sends nothing.
+- Frontend work to actually call this API: the HTML prototype's matching logic runs entirely
+  client-side on fake data and has no `fetch` calls to this backend at all yet.
