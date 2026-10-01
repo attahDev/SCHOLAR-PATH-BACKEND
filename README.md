@@ -5,8 +5,8 @@ their academic profile, budget, destination and funding needs — and explains e
 returning a mystery score. Built test-first: 265 tests, all running in-memory (no database needed to
 verify the logic).
 
-**Live prototype (UI, sample data):** see `/prototype` — a single-file HTML app used to validate the
-matching logic before it was ported to this backend.
+**Frontend repo:** https://github.com/attahDev/SCHOLAR-PATH-FRONTEND — includes the original HTML
+prototype used to design and validate the matching logic before it was ported here.
 
 ## Why this exists
 
@@ -56,7 +56,7 @@ DATABASE_URL=postgres://... npm run migrate   # apply to a real Postgres instanc
 
 ## The matching engine (`src/decision/`)
 
-This is the core of the product, ported from the HTML prototype (`/prototype`) to real backend code
+This is the core of the product, ported from the HTML prototype (see SCHOLAR-PATH-FRONTEND) to real backend code
 against the real schema. The design choices it encodes:
 
 - **Eligibility and fit are computed separately and never collapsed into one score.**
@@ -151,8 +151,7 @@ password-based authentication, and the notification system.
 
 Not yet built, by design (deferred, not forgotten): billing provider integration (Stripe or
 similar), OAuth/Google sign-in (the `auth_provider` column already anticipates it), password-reset
-flow, and the frontend (the HTML prototype in `/prototype` is a design/validation tool, not the
-product UI).
+flow, and the frontend proper (see SCHOLAR-PATH-FRONTEND, linked above).
 
 ## Background
 
@@ -181,5 +180,5 @@ The web service's build step runs `npm run migrate` automatically, so schema cha
   string today, nothing writes an actual file to it yet.
 - A real `Sender` implementation in `src/notify/sender.ts` (Resend/Postmark/SES) — the worker
   currently uses `RecordingSender`, which logs and sends nothing.
-- Frontend work to actually call this API: the HTML prototype's matching logic runs entirely
-  client-side on fake data and has no `fetch` calls to this backend at all yet.
+- Frontend work to actually call this API: SCHOLAR-PATH-FRONTEND's prototype matching logic runs
+  entirely client-side on fake data and has no `fetch` calls to this backend at all yet.
