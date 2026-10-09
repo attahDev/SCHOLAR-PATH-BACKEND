@@ -44,7 +44,11 @@ export async function sendQueued(db: Db, userId: string, sender: Sender, now = n
       await db.query(`update notifications set status='skipped', skip_reason='daily cap reached' where id=$1`, [n.id]);
       skipped++; continue;
     }
-    await sender.send(email ?? userId, n.channel, n.payload.subject, n.payload.body);
+    try { await sender.send(email ?? userId, n.channel, n.payload.subject, n.payload.body); }
+    catch (e: any) {   // one bad delivery must not abort the rest of the batch or be recorded as sent
+      await db.query(`update notifications set status='failed', skip_reason=$2 where id=$1`, [n.id, `send failed: ${String(e?.message ?? e).slice(0, 200)}`]);
+      skipped++; continue;
+    }
     await db.query(`update notifications set status='sent', sent_at=$2 where id=$1`, [n.id, now]);
     sentTodayByChannel[n.channel]++; sent++;
   }

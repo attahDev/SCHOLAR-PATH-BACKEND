@@ -6,11 +6,12 @@ import { recomputeUser } from "./decision/engine.js";
 import { onDecisionsUpdated, runNightly } from "./notify/worker.js";
 import { newMatchAlerts } from "./notify/triggers.js";
 import { RecordingSender, type Sender } from "./notify/sender.js";
-// import a real Sender here once an email provider is wired up, e.g.:
-// import { ResendSender } from "./notify/resendSender.js";
+import { ResendSender } from "./notify/resendSender.js";
 
 const db = connect() as any;
-const sender: Sender = new RecordingSender(); // TODO: swap for a real provider before going live -- this only logs, it sends nothing
+const sender: Sender = process.env.RESEND_API_KEY && process.env.EMAIL_FROM
+  ? new ResendSender(process.env.RESEND_API_KEY, process.env.EMAIL_FROM)
+  : (console.warn("RESEND_API_KEY/EMAIL_FROM not set: notifications are NOT being delivered"), new RecordingSender());
 
 const QUEUES: Queue[] = ["decision", "ingest", "verify", "notify", "digest", "export"];
 const POLL_MS = 2000;

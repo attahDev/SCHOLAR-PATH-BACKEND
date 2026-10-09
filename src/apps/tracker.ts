@@ -70,3 +70,9 @@ export async function listApplications(db: Db, userId: string) {
        left join lateral (select closes_on from deadlines where opportunity_id = o.id and (rolling or closes_on is null or closes_on >= current_date) order by closes_on nulls last limit 1) d on true
       where a.user_id = $1 order by d.closes_on nulls last`, [userId])).rows;
 }
+
+/** Throws NOT_FOUND unless the application belongs to this user (404, not 403, so ids can't be probed). */
+export async function canViewApplication(db: Db, userId: string, applicationId: number): Promise<void> {
+  if (!(await db.query(`select 1 from applications where id=$1 and user_id=$2`, [applicationId, userId])).rows.length)
+    throw new AppsError("NOT_FOUND", "Application not found for this user");
+}

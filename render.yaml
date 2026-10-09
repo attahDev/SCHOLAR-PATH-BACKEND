@@ -12,6 +12,10 @@ services:
         sync: false   # set manually in the Render dashboard from Neon's pooled connection string
       - key: ALLOWED_ORIGINS
         sync: false   # your Vercel URL(s), comma-separated
+      - key: PAYSTACK_SECRET_KEY
+        sync: false   # webhook URL to register in Paystack: https://<api-host>/webhooks/paystack
+      - key: CHECKOUT_RETURN_URL
+        sync: false   # frontend page Paystack returns the user to after paying
 
   - type: worker
     name: pathfinder-worker
@@ -21,3 +25,7 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      - key: RESEND_API_KEY
+        sync: false   # without these two the worker logs a warning and delivers nothing
+      - key: EMAIL_FROM
+        sync: false   # e.g. ScholarPath <alerts@yourdomain.com>
