@@ -7,6 +7,7 @@ import { BetaError } from "./errors.js";
 const MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DAY = 864e5;
 export const INVITE_DAYS = 14;
+const cap = () => Math.max(Number(process.env.BETA_MAX) || 50, 0);
 const clean = (v: any, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 
 export async function joinWaitlist(db: Db, mail: Sender, b: any): Promise<void> {
@@ -41,11 +42,17 @@ export async function inviteBatch(db: Db, mail: Sender, adminId: string, b: any)
   if (!base) throw new BetaError("NOT_CONFIGURED", "Set APP_URL before sending invites, so the links point to your site");
   const ids: number[] = Array.isArray(b?.ids) ? b.ids.filter((x: any) => Number.isInteger(x)).slice(0, 50) : [];
   const rows = ids.length
-    ? (await db.query(`select id, email from waitlist where id = any($1::int[]) and status in ('waiting','invited') order by created_at, id`, [ids])).rows
-    : (await db.query(`select id, email from waitlist where status = 'waiting' order by created_at, id limit $1`, [Math.min(Math.max(Number(b?.count) || 0, 1), 50)])).rows;
+    ? (await db.query(`select id, email, status from waitlist where id = any($1::int[]) and status in ('waiting','invited') order by created_at, id`, [ids])).rows
+    : (await db.query(`select id, email, status from waitlist where status = 'waiting' order by created_at, id limit $1`, [Math.min(Math.max(Number(b?.count) || 0, 1), 50)])).rows;
   const failed: Array<{ id: number; email: string; error: string }> = [];
+  const used = (await db.query(`select count(*)::int n from waitlist where status in ('invited','joined')`)).rows[0].n;
+  let left = Math.max(cap() - used, 0);
   let invited = 0;
   for (const r of rows) {
+    if (r.status === "waiting") {
+      if (left <= 0) { failed.push({ id: r.id, email: r.email, error: `Beta is full at ${cap()} people` }); continue; }
+      left--;
+    }
     const { token, hash } = newToken();
     await db.query(`update waitlist set status='invited', invite_token_hash=$2, invited_at=now(), invite_expires_at=$3 where id=$1`, [r.id, hash, new Date(Date.now() + INVITE_DAYS * DAY)]);
     try {
