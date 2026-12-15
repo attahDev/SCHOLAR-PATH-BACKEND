@@ -5,7 +5,6 @@ const scrypt = promisify(scryptCb) as (password: string, salt: Buffer, keylen: n
 const KEYLEN = 64;
 export const MIN_PASSWORD_LENGTH = 8;
 
-/** Format: scrypt$<saltHex>$<hashHex> -- self-describing so the algorithm can change later without breaking old hashes. */
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
   const hash = await scrypt(password, salt, KEYLEN);

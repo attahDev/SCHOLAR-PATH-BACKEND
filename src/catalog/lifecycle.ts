@@ -1,7 +1,6 @@
 import type { Db } from "../db.js";
 import { assertAdmin, audit, CatalogError } from "./common.js";
 
-/** draft -> active. Active opportunities are visible to the matching engine. */
 export async function activate(db: Db, oppId: number, adminId: string): Promise<void> {
   await assertAdmin(db, adminId);
   const o = (await db.query(`select status, source_id, application_url from opportunities where id = $1`, [oppId])).rows[0];
@@ -22,11 +21,6 @@ export async function archive(db: Db, oppId: number, adminId: string, reason: st
   await audit(db, adminId, "opportunity", oppId, { status: "archived", reason });
 }
 
-/**
- * Marks active opportunities expired once EVERY deadline has passed.
- * A rolling deadline, or a deadline with no date, keeps the opportunity open.
- * A passed scholarship deadline alone does not expire a program whose admission deadline is still open.
- */
 export async function expireOverdue(db: Db, now: Date): Promise<number[]> {
   const r = await db.query(
     `update opportunities o set status = 'expired', updated_at = now()

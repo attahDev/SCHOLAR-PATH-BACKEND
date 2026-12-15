@@ -3,11 +3,6 @@ import { AppsError } from "./common.js";
 
 export const STATUSES = ["saved", "interested", "preparing", "ready", "applied", "interview", "accepted", "rejected", "withdrawn"] as const;
 
-/**
- * Building the checklist that will drive readiness for this application. Only requirement kinds
- * that represent something the student can actually prepare (a document, a language test) become
- * checklist items -- eligibility criteria like min_gpa or nationality are not "to-do" items.
- */
 async function buildChecklist(db: Db, userId: string, opportunityId: number) {
   const items: Array<{ requirementId: number | null; kind: string; label: string; weight: number; status: string; linkedDocumentId: number | null }> = [];
   const reqs = (await db.query(`select id, kind, value from requirements where opportunity_id=$1`, [opportunityId])).rows;
@@ -26,7 +21,6 @@ async function buildChecklist(db: Db, userId: string, opportunityId: number) {
       items.push({ requirementId: r.id, kind: "language_test", label: `${type.toUpperCase()} ${r.value?.overall}+`, weight: 3, status: met ? "met" : t ? "in_progress" : "missing", linkedDocumentId: null });
     }
   }
-  // Core documents every application needs, even if the catalog record didn't spell them out.
   for (const type of ["cv", "transcript", "degree_certificate"] as const) {
     if (items.some(i => i.label.includes(type.replace(/_/g, " ")))) continue;
     const doc = (await db.query(`select id, status from documents where user_id=$1 and type=$2`, [userId, type])).rows[0];
@@ -35,7 +29,6 @@ async function buildChecklist(db: Db, userId: string, opportunityId: number) {
   return items;
 }
 
-/** Creates (or returns the existing) tracked application, seeding its checklist from the opportunity + current profile. */
 export async function startApplication(db: Db, userId: string, opportunityId: number): Promise<number> {
   const existing = await db.query(`select id from applications where user_id=$1 and opportunity_id=$2`, [userId, opportunityId]);
   if (existing.rows[0]) return existing.rows[0].id;
@@ -52,7 +45,6 @@ export async function setApplicationStatus(db: Db, userId: string, applicationId
   if (!r.rows.length) throw new AppsError("NOT_FOUND", "Application not found for this user");
 }
 
-/** Re-checks each checklist item against the student's current documents/tests. Call after an upload or a new test score. */
 export async function refreshChecklist(db: Db, applicationId: number): Promise<void> {
   const app = (await db.query(`select user_id, opportunity_id from applications where id=$1`, [applicationId])).rows[0];
   if (!app) throw new AppsError("NOT_FOUND", "Application not found");
@@ -69,4 +61,9 @@ export async function listApplications(db: Db, userId: string) {
        from applications a join opportunities o on o.id = a.opportunity_id
        left join lateral (select closes_on from deadlines where opportunity_id = o.id and (rolling or closes_on is null or closes_on >= current_date) order by closes_on nulls last limit 1) d on true
       where a.user_id = $1 order by d.closes_on nulls last`, [userId])).rows;
+}
+
+export async function canViewApplication(db: Db, userId: string, applicationId: number): Promise<void> {
+  if (!(await db.query(`select 1 from applications where id=$1 and user_id=$2`, [applicationId, userId])).rows.length)
+    throw new AppsError("NOT_FOUND", "Application not found for this user");
 }

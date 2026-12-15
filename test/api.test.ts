@@ -43,7 +43,7 @@ check("missing bearer token is rejected with 401", (await fetch(`http://127.0.0.
 check("an invalid bearer token is rejected with 401", (await api("GET", "/dashboard", { token: "not-a-real-token" })).status === 401);
 check("unknown route is 404", (await api("GET", "/nope")).status === 404);
 
-const regResp = await api("POST", "/auth/register", { token: null, body: { email: "new-user@example.com", password: "correct-horse-9" } });
+const regResp = await api("POST", "/auth/register", { token: null, body: { email: "new-user@example.com", password: "correct-horse-9", consent: true } });
 check("POST /auth/register creates an account (public route, no token needed)", regResp.status === 201);
 const loginResp = await api("POST", "/auth/login", { token: null, body: { email: "new-user@example.com", password: "correct-horse-9" } });
 check("POST /auth/login returns a usable token", loginResp.status === 200 && typeof (loginResp.body as any).token === "string");

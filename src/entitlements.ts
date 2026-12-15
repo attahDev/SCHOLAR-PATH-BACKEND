@@ -7,7 +7,6 @@ export const GRACE_DAYS = 7;
 export const FREE = "free";
 export const BETA_PLAN = "premium_monthly";
 
-/** Pure rule: which plan applies for a subscription at a moment in time. */
 export function planForSubscription(sub: Sub | null, now: Date): string {
   if (!sub) return FREE;
   const end = sub.current_period_end;
@@ -17,12 +16,12 @@ export function planForSubscription(sub: Sub | null, now: Date): string {
     case "trialing":
       return sub.plan_code;
     case "cancelled":
-      return inPeriod ? sub.plan_code : FREE;          // paid time is honoured
+      return inPeriod ? sub.plan_code : FREE;
     case "past_due":
     case "payment_failed": {
       if (!end) return FREE;
       const graceEnd = end.getTime() + GRACE_DAYS * 864e5;
-      return now.getTime() < graceEnd ? sub.plan_code : FREE; // short grace, then Free
+      return now.getTime() < graceEnd ? sub.plan_code : FREE;
     }
     case "paused":
     case "expired":
@@ -31,7 +30,7 @@ export function planForSubscription(sub: Sub | null, now: Date): string {
   }
 }
 
-async function betaOn(db: Db): Promise<boolean> {
+export async function betaOn(db: Db): Promise<boolean> {
   const r = await db.query(`select value from app_flags where key = 'beta_premium_free'`);
   return r.rows[0]?.value === true;
 }
@@ -48,7 +47,6 @@ export async function currentPlanCode(db: Db, userId: string, now = new Date()):
   return planForSubscription(sub, now);
 }
 
-/** The single gate the app uses. No plan names anywhere else in the code. */
 export async function can(db: Db, userId: string, feature: string, now = new Date()): Promise<boolean> {
   const plan = await currentPlanCode(db, userId, now);
   const r = await db.query(
@@ -61,7 +59,7 @@ export function periodStart(period: Period, now: Date): string {
   const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   if (period === "lifetime") return "1970-01-01";
   if (period === "month") d.setUTCDate(1);
-  if (period === "week") d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); // Monday
+  if (period === "week") d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 }
 
@@ -71,7 +69,7 @@ export async function usage(db: Db, userId: string, limitKey: string, now = new 
   const plan = await currentPlanCode(db, userId, now);
   const l = await db.query(
     `select pl.amount, pl.period from plan_limits pl join plans p on p.id = pl.plan_id where p.code = $1 and pl.limit_key = $2`, [plan, limitKey]);
-  if (!l.rows[0]) return { limit: null, used: 0, remaining: null, period: null, periodStart: null }; // unlimited
+  if (!l.rows[0]) return { limit: null, used: 0, remaining: null, period: null, periodStart: null };
   const { amount, period } = l.rows[0] as { amount: number; period: Period };
   const ps = periodStart(period, now);
   const u = await db.query(`select used from usage_counters where user_id = $1 and limit_key = $2 and period_start = $3`, [userId, limitKey, ps]);
@@ -79,7 +77,6 @@ export async function usage(db: Db, userId: string, limitKey: string, now = new 
   return { limit: amount, used, remaining: Math.max(0, amount - used), period, periodStart: ps };
 }
 
-/** Atomically spend usage. Returns false (and spends nothing) if it would exceed the limit. */
 export async function consume(db: Db, userId: string, limitKey: string, amount = 1, now = new Date()): Promise<boolean> {
   const u = await usage(db, userId, limitKey, now);
   if (u.limit === null) return true;

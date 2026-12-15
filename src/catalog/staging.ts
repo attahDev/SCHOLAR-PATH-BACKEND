@@ -6,7 +6,6 @@ import { refreshStatus } from "./verification.js";
 
 const TIER: Record<string, number> = { university: 1, government: 2, scholarship_org: 3, admissions_portal: 4, intl_student_portal: 5, third_party: 6 };
 
-/** Every entry path (manual form, CSV/JSON import, scraper) lands here first. Nothing goes straight to the catalog. */
 export async function stageRecord(db: Db, a: { origin: "manual" | "import" | "scraper"; extracted: any; raw?: unknown; confidence?: number }): Promise<{ id: number; errors: string[] }> {
   const errors = await validateStaged(db, a.extracted);
   const r = await db.query(
@@ -22,13 +21,12 @@ export async function rejectStaged(db: Db, stagingId: number, adminId: string, n
   await audit(db, adminId, "staging", stagingId, { rejected: note });
 }
 
-/** Admin approves a valid staged record, which creates a DRAFT opportunity. Activation is a separate step. */
 export async function publishStaged(db: Db, stagingId: number, adminId: string): Promise<{ opportunityId: number; possibleDuplicates: Array<{ id: number; title: string; similarity: number }> }> {
   await assertAdmin(db, adminId);
   const s = (await db.query(`select * from ingestion_staging where id = $1`, [stagingId])).rows[0];
   if (!s) throw new CatalogError("NOT_FOUND", "Staged record not found");
   if (s.status !== "pending") throw new CatalogError("INVALID_STATE", `Record is already ${s.status}`);
-  const errors = await validateStaged(db, s.extracted);   // re-validate: reference data may have changed
+  const errors = await validateStaged(db, s.extracted);
   if (errors.length) throw new CatalogError("INVALID", "Record has validation errors", errors);
   const p = s.extracted;
 
@@ -36,13 +34,11 @@ export async function publishStaged(db: Db, stagingId: number, adminId: string):
   const country = (await db.query(`select id from countries where iso2 = $1`, [countryIso])).rows[0].id;
   const field = (await db.query(`select id from fields where slug = $1`, [p.fieldSlug])).rows[0].id;
 
-  // Source
   const host = new URL(p.source.url).hostname;
   const src = (await db.query(
     `insert into sources (url, source_type, tier, domain, last_checked_at) values ($1,$2,$3,$4,now())
      on conflict (url) do update set last_checked_at = now() returning id`, [p.source.url, p.source.type, TIER[p.source.type], host])).rows[0].id;
 
-  // University / provider
   let universityId: number | null = null, providerId: number | null = null;
   if (p.university?.name) {
     const uCountry = (await db.query(`select id from countries where iso2 = $1`, [p.university.countryIso2 ?? countryIso])).rows[0].id;
@@ -90,6 +86,6 @@ export async function publishStaged(db: Db, stagingId: number, adminId: string):
 
   await db.query(`update ingestion_staging set status = 'published', reviewed_by = $2, reviewed_at = now(), opportunity_id = $3 where id = $1`, [stagingId, adminId, opp]);
   await audit(db, adminId, "opportunity", opp, { created_from_staging: stagingId, possibleDuplicates: possibleDuplicates.map(d => d.id) });
-  await refreshStatus(db, opp);   // starts as needs_verification: nothing is verified until an admin says so
+  await refreshStatus(db, opp);
   return { opportunityId: opp, possibleDuplicates };
 }

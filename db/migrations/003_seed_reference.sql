@@ -1,5 +1,3 @@
--- Seed reference data for the launch corridor (Nigeria -> Europe).
--- Values marked needs_verification / reviewed=false are working assumptions to be confirmed.
 insert into regions (code, name) values
   ('europe','Europe'),('africa','Africa'),('north-america','North America'),('asia','Asia'),('oceania','Oceania');
 
@@ -16,7 +14,6 @@ from (values
 ) v(iso2,name,region,origin,dest)
 join regions r on r.code = v.region;
 
--- Fields: parents first, then children
 insert into fields (slug, name, level) values
   ('computer-science','Computer Science',1),
   ('agriculture','Agriculture',1),
@@ -46,7 +43,6 @@ from (values
   ('statistics','Statistics','mathematics-statistics')
 ) v(slug,name,parent) join fields p on p.slug = v.parent;
 
--- Explicit relations (judgement weights, unreviewed)
 insert into field_relations (field_a, field_b, weight, reason)
 select least(a.id,b.id), greatest(a.id,b.id), v.w, v.reason
 from (values
@@ -86,7 +82,6 @@ from (values
 ) v(a,b,w,reason)
 join fields a on a.slug = v.a join fields b on b.slug = v.b;
 
--- Default parent/child relation where none was set explicitly
 insert into field_relations (field_a, field_b, weight, reason)
 select least(f.id,f.parent_id), greatest(f.id,f.parent_id), 0.75, 'Child of parent field'
 from fields f where f.parent_id is not null
@@ -109,7 +104,6 @@ select v.slug, v.name, p.id from (values
   ('machine_learning','Machine Learning','computing')
 ) v(slug,name,parent) join subject_taxonomy p on p.slug = v.parent;
 
--- Grading systems. Bands stay null where we are not sure; null means unknown.
 insert into grading_systems (code, country_id, name, scale_type, scale_min, scale_max, pass_mark, higher_is_better, classification_bands, note)
 select v.code, c.id, v.name, v.st, v.mn, v.mx, v.pm, v.hib, v.bands::jsonb, v.note
 from (values
@@ -132,7 +126,6 @@ from (values
 ) v(code,iso,name,st,mn,mx,pm,hib,bands,note)
 left join countries c on c.iso2 = v.iso;
 
--- Conversion rules. None is official; the UI must label them indicative.
 insert into conversion_rules (code, method, rule, authority, verification_status) values
   ('proportional','indicative','{"type":"linear","formula":"value / from_max * to_max","valid_when":"higher_is_better on both scales"}','Platform default','verified'),
   ('modified_bavarian','indicative','{"type":"formula","formula":"1 + 3 * (Nmax - Nd) / (Nmax - Nmin)","vars":{"Nmax":"best grade in source system","Nmin":"lowest passing grade in source system","Nd":"grade achieved"},"target":"de-1-5"}','Widely used German grade conversion formula; confirm the receiving institution accepts it','needs_verification');

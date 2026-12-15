@@ -1,0 +1,22 @@
+{
+ "as_of": "2026-07-01",
+ "per_eur": {
+  "EUR": 1,
+  "USD": 1.1383,
+  "JPY": 185.21,
+  "CZK": 24.254,
+  "DKK": 7.4745,
+  "GBP": 0.85973,
+  "PLN": 4.2958,
+  "SEK": 11.0955,
+  "CHF": 0.9234,
+  "NOK": 11.3125,
+  "AUD": 1.6518,
+  "CAD": 1.6191,
+  "NZD": 2.0346,
+  "SGD": 1.5176,
+  "KRW": 1696.94,
+  "CNY": 8.2262
+ },
+ "source": "ECB euro foreign exchange reference rates (1 Jul 2026; NZD, SGD, KRW, CNY from 31 Dec 2025)"
+}

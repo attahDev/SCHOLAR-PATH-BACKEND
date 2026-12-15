@@ -1,5 +1,3 @@
--- All African countries, so nationality rules ("open to Ghana, Kenya...") and student citizenship can reference them.
--- Only Nigeria is a launch origin; the rest are reference data, not study destinations.
 insert into countries (iso2, name, region_id, launch_origin, launch_destination)
 select v.iso2, v.name, r.id, false, false
 from (values

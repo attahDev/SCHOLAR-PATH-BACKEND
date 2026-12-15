@@ -13,7 +13,6 @@ export function jaccard(a: string[], b: string[]): number {
   for (const x of A) if (B.has(x)) inter++;
   return A.size + B.size - inter === 0 ? 0 : inter / (A.size + B.size - inter);
 }
-/** Similar-looking records for an admin to review. Never merged automatically. */
 export async function findPotentialDuplicates(db: Db, o: { type: string; universityId?: number | null; providerId?: number | null; degreeLevel: string; title: string }, threshold = 0.6) {
   const r = await db.query(
     `select id, title, status from opportunities

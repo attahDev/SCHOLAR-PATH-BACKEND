@@ -1,5 +1,3 @@
--- Opportunity catalog: universities, sources, opportunities, requirements, deadlines,
--- field-level verification, conflicts, cost estimates, ingestion staging.
 create table universities (
   id serial primary key,
   slug text not null unique,
@@ -21,7 +19,6 @@ create table providers (
   unique (name, country_id)
 );
 
--- tier: 1 university site, 2 government, 3 scholarship organization, 4 admissions portal, 5 intl student portal, 6 third party
 create table sources (
   id serial primary key,
   url text not null unique,
@@ -60,7 +57,7 @@ create table opportunities (
   updated_at timestamptz not null default now(),
   check (type = 'scholarship' or university_id is not null),
   check (university_id is not null or provider_id is not null),
-  check (not sponsored or sponsor_label is not null)   -- sponsored items must always carry a visible label
+  check (not sponsored or sponsor_label is not null)
 );
 create unique index opportunities_dedupe_uq on opportunities(dedupe_key) where status <> 'archived';
 create index opportunities_browse_idx on opportunities(status, country_id, degree_level, field_id);
@@ -68,7 +65,7 @@ create index opportunities_browse_idx on opportunities(status, country_id, degre
 create table program_details (
   opportunity_id int primary key references opportunities(id) on delete cascade,
   duration_months int check (duration_months > 0),
-  tuition_amount numeric(12,2) check (tuition_amount >= 0),      -- null = not provided
+  tuition_amount numeric(12,2) check (tuition_amount >= 0),
   tuition_currency char(3),
   tuition_period text check (tuition_period in ('year','semester','total')),
   language_of_instruction text,
@@ -83,7 +80,7 @@ create table scholarship_details (
   amount numeric(12,2) check (amount >= 0),
   currency char(3),
   amount_period text check (amount_period in ('year','month','total')),
-  covers_tuition boolean,        -- null = not provided, not "no"
+  covers_tuition boolean,
   covers_living boolean,
   covers_accommodation boolean,
   covers_travel boolean,
@@ -108,7 +105,7 @@ create table requirements (
   operator text not null check (operator in ('>=','<=','=','in','not_in','has')),
   value jsonb not null,
   strictness text not null default 'hard' check (strictness in ('hard','soft','preferred')),
-  original_text text,           -- what the source actually said, so admins can catch extraction errors
+  original_text text,
   source_id int references sources(id),
   created_at timestamptz not null default now()
 );
@@ -140,7 +137,6 @@ create table cost_estimates (
   verified_at timestamptz
 );
 
--- Field-level verification. The newest record per field is the current state.
 create table verification_records (
   id bigserial primary key,
   entity_type text not null check (entity_type in ('opportunity','requirement','deadline')),

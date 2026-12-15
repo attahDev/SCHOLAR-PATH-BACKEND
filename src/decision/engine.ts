@@ -1,24 +1,52 @@
 import type { Db } from "../db.js";
-import { loadProfileBundle } from "./profileBundle.js";
+import { loadProfileBundle, type ProfileBundle } from "./profileBundle.js";
 import { loadOpportunityBundle, type OpportunityBundle } from "./opportunityBundle.js";
 import { evaluateRequirement, gateByVerification, type Outcome } from "./requirements.js";
-import { computeFit, computeNetCost, type Fit } from "./fit.js";
+import { computeFit, computeNetCost, fieldRelations, type Fit } from "./fit.js";
 import { activeConfig } from "./config.js";
 
 export type Eligibility = "Eligible" | "Potentially Eligible" | "Not Eligible" | "Unknown";
 export interface EvidenceItem { polarity: "positive" | "warning" | "negative"; text: string; userValue?: string; reqValue?: string; unconfirmed?: boolean }
 export interface DecisionResult {
   userId: string; opportunityId: number; profileVersion: number; configVersion: number;
-  eligibility: Eligibility; eligibilityDetail: Array<{ kind: string; strictness: string; outcome: Outcome; text: string; userValue: string; reqValue: string; unconfirmed: boolean }>;
-  fit: Fit; evidence: EvidenceItem[]; netCostEur: number | null; rankKey: number;
+  eligibility: Eligibility; eligibilityDetail: Array<{ kind: string; strictness: string; outcome: Outcome; text: string; userValue: string; reqValue: string; unconfirmed: boolean; verified: boolean }>;
+  fit: Fit; evidence: EvidenceItem[]; netCostEur: number | null; netCostMinEur: number | null; costBasis: "tuition_only" | "estimated" | "full" | null; excludedReason: string | null; rankKey: number;
 }
 
 const TIER: Record<Eligibility, number> = { Eligible: 3, "Potentially Eligible": 2, Unknown: 1, "Not Eligible": 0 };
+const LANG_KINDS = ["ielts_min", "toefl_min", "english_medium_accepted"];
+const LEVELS = ["bachelor", "master", "phd"];
 
-/**
- * Recomputes one user/opportunity pair from scratch. Pure aside from its reads —
- * given the same profile_version and opportunity state it always returns the same result.
- */
+export const EXCLUSION_TEXT: Record<string, string> = {
+  country: "You asked to exclude this country",
+  field: "You asked to exclude this field",
+  degree_level: "This is a different degree level from the one you're looking for",
+  deadline_passed: "Applications for this have closed",
+};
+
+type Hard = { kind: string; outcome: Outcome; unconfirmed: boolean };
+
+function hardOutcomes(detail: Array<Hard & { strictness: string }>): Hard[] {
+  const hard = detail.filter(d => d.strictness === "hard");
+  const lang = hard.filter(d => LANG_KINDS.includes(d.kind));
+  if (lang.length < 2) return hard;
+  const rest = hard.filter(d => !LANG_KINDS.includes(d.kind));
+  const met = lang.filter(d => d.outcome === "met");
+  const group: Hard = met.length
+    ? { kind: "language_proof", outcome: "met", unconfirmed: !met.some(d => !d.unconfirmed) }
+    : lang.every(d => d.outcome === "unmet") ? { kind: "language_proof", outcome: "unmet", unconfirmed: false }
+    : { kind: "language_proof", outcome: "unknown", unconfirmed: false };
+  return [...rest, group];
+}
+
+function exclusion(p: ProfileBundle, o: OpportunityBundle): string | null {
+  if (p.prefCountries.excluded.includes(o.countryId)) return "country";
+  if (p.prefFields.excluded.includes(o.fieldId)) return "field";
+  if (p.targetDegreeLevel && LEVELS.includes(p.targetDegreeLevel) && LEVELS.includes(o.degreeLevel) && p.targetDegreeLevel !== o.degreeLevel) return "degree_level";
+  if (o.closed) return "deadline_passed";
+  return null;
+}
+
 export async function computeDecision(db: Db, userId: string, opportunityId: number, now = new Date()): Promise<DecisionResult> {
   const cfg = await activeConfig(db);
   const p = await loadProfileBundle(db, userId);
@@ -27,10 +55,10 @@ export async function computeDecision(db: Db, userId: string, opportunityId: num
   const evaluated = await Promise.all(o.requirements.map(r => evaluateRequirement(db, r, p, cfg.thresholds.indicative_gpa_margin)));
   const detail = evaluated.map(e => {
     const { outcome, unconfirmed } = gateByVerification(e.raw, e.req.status);
-    return { kind: e.req.kind, strictness: e.req.strictness, outcome, text: e.text, userValue: e.userValue, reqValue: e.reqValue, unconfirmed };
+    return { kind: e.req.kind, strictness: e.req.strictness, outcome, text: e.text, userValue: e.userValue, reqValue: e.reqValue, unconfirmed, verified: e.req.status === "verified" };
   });
 
-  const hard = detail.filter(d => d.strictness === "hard");
+  const hard = hardOutcomes(detail);
   let eligibility: Eligibility;
   if (hard.some(d => d.outcome === "unmet")) eligibility = "Not Eligible";
   else if (hard.length > 0 && hard.every(d => d.outcome === "met" && !d.unconfirmed)) eligibility = "Eligible";
@@ -38,40 +66,64 @@ export async function computeDecision(db: Db, userId: string, opportunityId: num
   else eligibility = "Unknown";
 
   const fit = await computeFit(db, p, o, cfg);
-  const { net } = computeNetCost(o);
+  const { net, netMin } = computeNetCost(o);
 
+  const excludedReason = exclusion(p, o);
+  const costBasis = net == null ? null : o.livingBasis === "opportunity" ? "full" : o.livingBasis === "country" ? "estimated" : "tuition_only";
   const evidence: EvidenceItem[] = [];
+  if (excludedReason) evidence.push({ polarity: "negative", text: EXCLUSION_TEXT[excludedReason] });
   if (eligibility === "Not Eligible") {
     for (const d of detail.filter(x => x.outcome === "unmet"))
       evidence.push({ polarity: "negative", text: d.text, userValue: d.userValue, reqValue: d.reqValue });
   } else {
-    const relBand = fit.Academic.band;
-    evidence.push({ polarity: relBand === "Low" ? "warning" : "positive", text: relBand === "High" ? "Strongly relevant to your chosen fields" : "Related to your chosen fields", unconfirmed: false });
-    const geoOk = fit.Geographic.score != null && fit.Geographic.score >= 70;
-    evidence.push({ polarity: geoOk ? "positive" : "warning", text: geoOk ? "Country matches your preferences" : "Not one of your preferred countries" });
-    if (net != null) evidence.push({ polarity: p.maxAnnualTotalEur == null || net <= p.maxAnnualTotalEur ? "positive" : "negative", text: `Estimated annual cost after verified funding: €${net.toLocaleString()}` });
+    const rel = await fieldRelations(db, p, o);
+    if (rel.chosen >= 0.75) evidence.push({ polarity: "positive", text: "Strongly relevant to your chosen fields" });
+    else if (rel.background >= 0.75 && rel.chosen < 0.5) evidence.push({ polarity: "positive", text: "Builds on your degree background" });
+    else if (Math.max(rel.chosen, rel.background) >= 0.5) evidence.push({ polarity: "positive", text: "Related to your chosen fields" });
+    else evidence.push({ polarity: "warning", text: "Not closely related to your chosen fields" });
+    if (fit.Geographic.score != null) {
+      const geoOk = fit.Geographic.score >= 70;
+      evidence.push({ polarity: geoOk ? "positive" : "warning", text: geoOk ? "Country matches your preferences" : "Not one of your preferred countries" });
+    }
+    if (net != null) {
+      const cap = p.maxAnnualTotalEur ?? p.availableFundsEur;
+      const lo = netMin ?? net;
+      const text = costBasis === "tuition_only"
+        ? `Tuition after verified funding: €${net.toLocaleString()} a year (living costs not included yet)`
+        : costBasis === "estimated" && lo < net
+        ? `Estimated annual cost after verified funding: €${lo.toLocaleString()} to €${net.toLocaleString()} (tuition plus estimated living costs)`
+        : `Estimated annual cost after verified funding: €${net.toLocaleString()}`;
+      evidence.push({ polarity: cap == null || net <= cap ? "positive" : cap >= lo ? "warning" : "negative", text });
+    }
     for (const d of detail.filter(x => x.strictness !== "hard" || x.unconfirmed))
       evidence.push({ polarity: d.outcome === "unmet" ? "negative" : d.unconfirmed || d.outcome === "unknown" ? "warning" : "positive", text: d.text, unconfirmed: d.unconfirmed });
   }
 
-  const vals = [fit.Academic, fit.Financial, fit.Funding, fit.Language, fit.Geographic].map(d => d.score).filter((x): x is number => x != null);
-  const avg = vals.length ? vals.reduce((s, x) => s + x, 0) / vals.length : 0;
-  const urgency = o.deadlineDays != null && o.deadlineDays <= cfg.thresholds.deadline_urgency_days ? 4 : 0;
-  const rankKey = TIER[eligibility] * 1000 + avg + urgency;
+  const W = cfg.weights;
+  const parts: Array<[number | null, number]> = [
+    [fit.Academic.score, W.academic + W.course], [fit.Geographic.score, W.geographic], [fit.Financial.score, W.financial],
+    [fit.Funding.score, W.funding], [fit.Language.score, W.language],
+  ];
+  const usable = parts.filter((x): x is [number, number] => x[0] != null);
+  const wsum = usable.reduce((t, [, w]) => t + w, 0);
+  const avg = wsum ? usable.reduce((t, [x, w]) => t + x * w, 0) / wsum : 0;
+  const urgency = o.deadlineDays != null && o.deadlineDays >= 0 && o.deadlineDays <= cfg.thresholds.deadline_urgency_days ? 4 : 0;
+  const hardRows = detail.filter(d => d.strictness === "hard");
+  const verifiedBonus = hardRows.length ? 5 * hardRows.filter(d => d.verified).length / hardRows.length : 0;
+  const rankKey = excludedReason ? -1000 : TIER[eligibility] * 1000 + avg + urgency + verifiedBonus;
 
-  return { userId, opportunityId, profileVersion: p.profileVersion, configVersion: cfg.version, eligibility, eligibilityDetail: detail, fit, evidence, netCostEur: net, rankKey };
+  return { userId, opportunityId, profileVersion: p.profileVersion, configVersion: cfg.version, eligibility, eligibilityDetail: detail, fit, evidence, netCostEur: net, netCostMinEur: netMin, costBasis, excludedReason, rankKey };
 }
 
 export async function saveDecision(db: Db, d: DecisionResult): Promise<void> {
   await db.query(
-    `insert into decision_results (user_id, opportunity_id, profile_version, config_version, eligibility, eligibility_detail, fit, evidence, net_cost_eur, rank_key, computed_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
+    `insert into decision_results (user_id, opportunity_id, profile_version, config_version, eligibility, eligibility_detail, fit, evidence, net_cost_eur, rank_key, excluded_reason, cost_basis, net_cost_min_eur, computed_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,now())
      on conflict (user_id, opportunity_id) do update set
-       profile_version=$3, config_version=$4, eligibility=$5, eligibility_detail=$6, fit=$7, evidence=$8, net_cost_eur=$9, rank_key=$10, computed_at=now()`,
-    [d.userId, d.opportunityId, d.profileVersion, d.configVersion, d.eligibility, JSON.stringify(d.eligibilityDetail), JSON.stringify(d.fit), JSON.stringify(d.evidence), d.netCostEur, d.rankKey]);
+       profile_version=$3, config_version=$4, eligibility=$5, eligibility_detail=$6, fit=$7, evidence=$8, net_cost_eur=$9, rank_key=$10, excluded_reason=$11, cost_basis=$12, net_cost_min_eur=$13, computed_at=now()`,
+    [d.userId, d.opportunityId, d.profileVersion, d.configVersion, d.eligibility, JSON.stringify(d.eligibilityDetail), JSON.stringify(d.fit), JSON.stringify(d.evidence), d.netCostEur, d.rankKey, d.excludedReason, d.costBasis, d.netCostMinEur]);
 }
 
-/** Recomputes every active opportunity for one user. This is what the `decision` queue worker calls. */
 export async function recomputeUser(db: Db, userId: string, now = new Date()): Promise<number> {
   const opps = (await db.query(`select id from opportunities where status='active'`)).rows;
   for (const o of opps) await saveDecision(db, await computeDecision(db, userId, o.id, now));
@@ -81,5 +133,5 @@ export async function recomputeUser(db: Db, userId: string, now = new Date()): P
 export async function dashboardFor(db: Db, userId: string, limit = 20) {
   return (await db.query(
     `select dr.*, o.title, o.type, o.country_id from decision_results dr join opportunities o on o.id = dr.opportunity_id
-      where dr.user_id = $1 order by dr.rank_key desc limit $2`, [userId, limit])).rows;
+      where dr.user_id = $1 and dr.excluded_reason is null order by dr.rank_key desc limit $2`, [userId, limit])).rows;
 }

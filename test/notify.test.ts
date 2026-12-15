@@ -46,7 +46,6 @@ async function makeOpp(title: string, deadlineDays: number) {
   return pub.opportunityId;
 }
 
-// --- Preferences ---
 await ensureDefaultPrefs(db, stu);
 check("email and in-app are on by default", (await enabledChannels(db, stu, "deadline")).sort().join() === "email,in_app");
 check("WhatsApp is off by default (needs explicit opt-in)", !(await enabledChannels(db, stu, "deadline")).includes("whatsapp"));
@@ -55,7 +54,6 @@ check("opting in adds the channel", (await enabledChannels(db, stu, "deadline"))
 await setPreference(db, stu, "email", "digest", false);
 check("opting out removes just that type, not every channel", !(await enabledChannels(db, stu, "digest")).includes("email") && (await enabledChannels(db, stu, "deadline")).includes("email"));
 
-// --- New match alerts ---
 const o1 = await makeOpp("MSc Data Science Alerts", 60);
 await recomputeUser(db, stu);
 const n1 = await newMatchAlerts(db, stu);
@@ -64,7 +62,6 @@ check("queued notifications exist for each enabled channel", (await q(`select co
 const n2 = await newMatchAlerts(db, stu);
 check("running again does not duplicate the same alert (idempotent 'once' bucket)", n2 === 0);
 
-// --- Deadline reminders ---
 const soonId = await makeOpp("MSc Deadline Soon", 7);
 await saveOpportunity(db, stu, soonId);
 const farId = await makeOpp("MSc Deadline Far", 90);
@@ -76,7 +73,6 @@ const d2 = await deadlineReminders(db, new Date());
 check("re-running the same day does not re-queue the same threshold", d2 === 0);
 check("thresholds are the standard set", DEADLINE_THRESHOLDS.join() === "30,14,7,3,2,1");
 
-// --- Weekly digest ---
 const g1 = await weeklyDigest(db, stu);
 check("digest queues when there's something to report", g1 >= 1);
 const g2 = await weeklyDigest(db, stu);
@@ -84,7 +80,6 @@ check("digest is idempotent within the same ISO week", g2 === 0);
 const quiet = await user("quiet@example.com");
 check("a user with no matches gets no digest (nothing to report is not a notification)", await weeklyDigest(db, quiet) === 0);
 
-// --- Sending, rate limits, read state ---
 const sender = new RecordingSender();
 const before = (await q(`select count(*)::int c from notifications where user_id=$1 and status='queued'`, [stu]))[0].c;
 check("there is something queued to send", before > 0);
@@ -92,10 +87,9 @@ const result = await sendQueued(db, stu, sender);
 check("sendQueued actually calls the sender", sender.sent.length === result.sent && result.sent > 0);
 check("sent notifications are marked sent with a timestamp", (await q(`select count(*)::int c from notifications where user_id=$1 and status='sent' and sent_at is not null`, [stu]))[0].c === result.sent);
 
-// Exceed the daily cap on one channel and confirm the excess is skipped, not sent, not lost.
 const capUser = await user("cap@example.com");
 await ensureDefaultPrefs(db, capUser);
-await setPreference(db, capUser, "in_app", "deadline", false); // isolate one channel so the cap math is exact
+await setPreference(db, capUser, "in_app", "deadline", false);
 for (let i = 0; i < DAILY_CAP + 3; i++)
   await queue(db, { userId: capUser, type: "deadline", entityType: "opportunity", entityId: String(1000 + i), dayBucket: "7", subject: "x", body: "y" });
 const capResult = await sendQueued(db, capUser, sender);
@@ -107,7 +101,6 @@ await markRead(db, stu, anyNotif);
 check("marking read sets read_at", (await q(`select read_at from notifications where id=$1`, [anyNotif]))[0].read_at !== null);
 check("a user cannot mark another user's notification read", await q(`select 1 from notifications where id=$1 and user_id=$2`, [anyNotif, capUser]).then(r => r.length === 0));
 
-// --- Nightly worker end-to-end ---
 const freshSender = new RecordingSender();
 const nightly = await runNightly(db, freshSender, new Date());
 check("runNightly returns a summary with all four counters", ["deadlineAlerts", "digests", "sent", "skipped"].every(k => typeof (nightly as any)[k] === "number"));

@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Db } from "./db.js";
 
-/** Applies pending .sql files in filename order. Each file runs in one transaction. */
 export async function migrate(db: Db, dir: string): Promise<string[]> {
   const run = (sql: string) => (db.exec ? db.exec(sql) : db.query(sql));
   await run(`create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())`);

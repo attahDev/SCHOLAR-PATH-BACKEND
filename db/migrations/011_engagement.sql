@@ -1,4 +1,3 @@
--- Saved opportunities, application tracking with per-requirement checklists.
 create table saved_opportunities (
   user_id uuid not null references users(id) on delete cascade,
   opportunity_id int not null references opportunities(id) on delete cascade,
@@ -18,12 +17,11 @@ create table applications (
   unique (user_id, opportunity_id)
 );
 
--- One row per checklist item (a document or a language test) for a tracked application.
 create table application_requirements (
   id serial primary key,
   application_id int not null references applications(id) on delete cascade,
-  requirement_id int references requirements(id),   -- null for items not tied to a catalog requirement row
-  kind text not null,                                 -- 'document' | 'language_test'
+  requirement_id int references requirements(id),
+  kind text not null,
   label text not null,
   weight numeric(3,1) not null default 1,
   status text not null default 'missing' check (status in ('met','in_progress','missing','not_applicable')),

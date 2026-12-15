@@ -1,3 +1,4 @@
+import { touchProfile } from "../src/profile/common.js";
 import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
@@ -19,7 +20,6 @@ await migrate(db, fileURLToPath(new URL("../db/migrations", import.meta.url)));
 const q = async (sql: string, p: any[] = []) => (await db.query(sql, p)).rows as any[];
 const user = async (email: string) => (await q(`insert into users (email) values ($1) returning id`, [email]))[0].id as string;
 
-// --- Onboarding ---
 const u = await user("stu@example.com");
 check("step defs cover the MVP's 10 onboarding sections", STEPS.length === 10);
 check("undergraduate is not forced to give a graduation date", fieldsToSkipForStatus("undergraduate").includes("endYear"));
@@ -29,7 +29,7 @@ check("profile_version bumps on change", (await q(`select profile_version from u
 await setPersonal(db, u, { city: "Lagos" });
 check("a second edit bumps the version again", (await q(`select profile_version, full_name from user_profiles where user_id=$1`, [u]))[0].profile_version === 3);
 check("a later partial edit does not erase earlier fields", (await q(`select full_name from user_profiles where user_id=$1`, [u]))[0].full_name === "Ada");
-check("each profile edit queues a decision recompute", (await q(`select count(*)::int n from jobs where queue='decision'`))[0].n === 2);
+check("profile edits queue a decision recompute", (await q(`select count(*)::int n from jobs where queue='decision'`))[0].n === 1);
 await claim(db, "decision"); await claim(db, "decision");
 await setStatus(db, u, "undergraduate");
 check("invalid status rejected", await throws(() => setStatus(db, u, "astronaut"), "INVALID"));
@@ -39,7 +39,6 @@ check("onboarding complete once every step is reached", await isOnboardingComple
 await advanceStep(db, u, 3);
 check("advancing to an earlier step does not move it backward", (await q(`select onboarding_step from user_profiles where user_id=$1`, [u]))[0].onboarding_step === STEPS.length);
 
-// --- Education & GPA ---
 const eduId = await addEducation(db, u, { institutionName: "University of Lagos", institutionCountryIso2: "NG", degreeLevel: "bachelor", fieldSlug: "computer-engineering", status: "enrolled" });
 check("in-progress degree accepted with no end year", (await listEducation(db, u))[0].end_year === null);
 check("multiple education records supported", (await addEducation(db, u, { institutionName: "Community College", degreeLevel: "secondary", status: "completed", endYear: 2018 }), (await listEducation(db, u)).length === 2));
@@ -67,7 +66,6 @@ const original = (await q(`select value, scale from gpa_records where id=$1`, [g
 check("converting never overwrites the original GPA", original.value === "3.300" && original.scale === "5.000");
 check("conversion history is kept alongside the original", (await q(`select count(*)::int n from gpa_conversions where gpa_record_id=$1`, [g2]))[0].n === 1);
 
-// --- Language ---
 await addLanguageTest(db, u, { type: "ielts", overall: 6.5, testDate: "2025-01-10", expiresAt: "2027-01-10" });
 check("out-of-range IELTS score rejected", await throws(() => addLanguageTest(db, u, { type: "ielts", overall: 12 }), "INVALID"));
 check("unknown test type rejected", await throws(() => addLanguageTest(db, u, { type: "gre" } as any), "INVALID"));
@@ -76,7 +74,6 @@ check("expired test excluded from current tests", (await currentTests(db, u, new
 await setEnglishMedium(db, u, eduId, true);
 check("English-medium claim recorded per education record", (await q(`select claimed from english_medium_claims where education_id=$1`, [eduId]))[0].claimed === true);
 
-// --- Documents ---
 check("all document types get a placeholder row", (await documentStatus(db, u)).length === DOCUMENT_TYPES.length);
 check("documents start missing, not assumed absent forever", (await documentStatus(db, u)).find((d: any) => d.type === "cv").status === "missing");
 await uploadDocument(db, u, "cv", "s3://bucket/cv.pdf");
@@ -85,7 +82,6 @@ await uploadDocument(db, u, "passport", "s3://bucket/passport.pdf", "2026-01-01"
 check("expired documents are demoted, not left uploaded", await expireDocuments(db, new Date("2026-06-01")) === 1 && (await documentStatus(db, u)).find((d: any) => d.type === "passport").status === "expired");
 check("unknown document type rejected", await throws(() => uploadDocument(db, u, "diploma_of_wizardry", "x"), "INVALID"));
 
-// --- Preferences ---
 await setPreferences(db, u, { targetDegreeLevel: "master", fundingPref: "full_pref", maxAnnualTotalEur: 10000, anywhere: false });
 check("invalid funding preference rejected", await throws(() => setPreferences(db, u, { fundingPref: "bribery" }), "INVALID"));
 await setFieldPreferences(db, u, ["artificial-intelligence", "data-science"], "primary");
@@ -94,7 +90,6 @@ await setLocationPreferences(db, u, ["DE", "NL", "SE", "FI", "RO"], "preferred")
 check("unknown country rejected", await throws(() => setLocationPreferences(db, u, ["ZZ"], "preferred"), "NOT_FOUND"));
 check("field preferences round-trip", (await q(`select count(*)::int n from pref_fields where user_id=$1 and role='primary'`, [u]))[0].n === 2);
 
-// --- Completeness ---
 const c1 = await profileCompleteness(db, u);
 check("completeness score is between 0 and 100", c1.percent > 0 && c1.percent <= 100);
 check("missing sections list actionable next steps", c1.missing.every((m: any) => m.gain > 0 && m.label.length > 0));
@@ -102,6 +97,14 @@ await uploadDocument(db, u, "transcript", "s3://x"); await uploadDocument(db, u,
 const c2 = await profileCompleteness(db, u);
 check("uploading the remaining core documents raises completeness", c2.percent > c1.percent);
 check("a fresh user starts well below 100%", (await profileCompleteness(db, await user("new@example.com"))).percent < 30);
+
+const dd = await user("dedupe@example.com");
+await db.query(`delete from jobs`);
+await touchProfile(db, dd); await touchProfile(db, dd); await touchProfile(db, dd);
+check("repeated profile edits queue one recompute", (await db.query(`select count(*)::int c from jobs where type='recompute_user' and payload->>'userId'=$1 and status='queued'`, [dd])).rows[0].c === 1);
+await db.query(`update jobs set status='running'`);
+await touchProfile(db, dd);
+check("an edit during a running recompute queues another", (await db.query(`select count(*)::int c from jobs where type='recompute_user' and payload->>'userId'=$1 and status='queued'`, [dd])).rows[0].c === 1);
 
 console.log(`\n${total - failures}/${total} passed`);
 process.exit(failures ? 1 : 0);

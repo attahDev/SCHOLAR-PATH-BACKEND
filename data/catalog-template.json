@@ -1,0 +1,32 @@
+[
+  {
+    "type": "program",
+    "title": "MSc Example Programme (replace me)",
+    "degreeLevel": "master",
+    "fieldSlug": "data-science",
+    "university": { "name": "Example University", "countryIso2": "DE" },
+    "source": { "url": "https://www.example.edu/programmes/msc-example", "type": "university" },
+    "program": { "durationMonths": 24, "tuitionAmount": 0, "tuitionCurrency": "EUR", "tuitionPeriod": "year" },
+    "requirements": [
+      { "kind": "min_gpa", "operator": ">=", "value": { "value": 2.5, "scale": 4 }, "originalText": "Copy the wording from the official page" },
+      { "kind": "ielts_min", "operator": ">=", "value": { "overall": 6.5 } }
+    ],
+    "deadlines": [{ "type": "admission", "closesOn": "2027-05-31" }]
+  },
+  {
+    "type": "scholarship",
+    "title": "Example Government Scholarship (replace me)",
+    "degreeLevel": "master",
+    "fieldSlug": "computer-science",
+    "providerName": "Example Ministry of Education",
+    "providerType": "government",
+    "countryIso2": "DE",
+    "source": { "url": "https://www.example.gov/scholarships", "type": "government" },
+    "scholarship": { "fundingType": "full", "amount": 11000, "currency": "EUR", "amountPeriod": "year", "covers": { "tuition": true, "living": true } },
+    "requirements": [
+      { "kind": "eligible_nationalities", "operator": "in", "value": { "countryIso2": ["NG", "GH"] } },
+      { "kind": "min_degree_level", "operator": ">=", "value": { "value": "bachelor" } }
+    ],
+    "deadlines": [{ "type": "scholarship", "closesOn": "2027-03-01" }]
+  }
+]

@@ -1,13 +1,15 @@
 import type { Db } from "../db.js";
 
+export const LEVELS = ["secondary", "bachelor", "master", "phd"];
+
 export interface ProfileBundle {
   profileVersion: number;
   citizenshipIso2: string | null;
-  degreeFieldIds: number[];               // fields of the user's own education records (for "relevant background")
-  gpa: { value: number; scale: number; classification: string | null; educationFieldId: number | null } | null;
+  degreeFieldIds: number[];
+  gpa: { value: number; scale: number; classification: string | null; educationFieldId: number | null; countryIso2: string | null } | null;
   coveredSubjectIds: Set<number>;
   languageTests: Array<{ type: string; overall: number | null }>;
-  englishMedium: boolean;                 // any education record claimed as English-taught
+  englishMedium: boolean;
   prefFields: { primary: number[]; related: number[]; excluded: number[] };
   prefCountries: { preferred: number[]; acceptable: number[]; excluded: number[] };
   anywhere: boolean;
@@ -15,24 +17,28 @@ export interface ProfileBundle {
   maxAnnualTotalEur: number | null;
   availableFundsEur: number | null;
   targetDegreeLevel: string | null;
+  heldLevel: string | null;
+  enrolledLevel: string | null;
   hasResearchProposal: boolean;
 }
 
-/** Loads everything the decision engine needs about one student in one place, at their current profile_version. */
 export async function loadProfileBundle(db: Db, userId: string): Promise<ProfileBundle> {
   const up = (await db.query(`select profile_version, citizenship_country_id from user_profiles where user_id=$1`, [userId])).rows[0];
   const citizenship = up?.citizenship_country_id
     ? (await db.query(`select iso2 from countries where id=$1`, [up.citizenship_country_id])).rows[0]?.iso2 ?? null : null;
 
-  const edu = (await db.query(`select id, field_id from education_records where user_id=$1`, [userId])).rows;
+  const edu = (await db.query(`select id, field_id, degree_level, status from education_records where user_id=$1`, [userId])).rows;
+  const top = (rows: any[]) => LEVELS.filter(l => rows.some((e: any) => e.degree_level === l)).pop() ?? null;
+  const heldLevel = top(edu.filter((e: any) => e.status === "completed"));
+  const enrolledLevel = top(edu.filter((e: any) => e.status === "enrolled"));
   const degreeFieldIds = [...new Set(edu.map((e: any) => e.field_id).filter((x: any) => x != null))];
 
   const gpaRow = (await db.query(
-    `select g.value, g.scale, g.classification, er.field_id
-       from gpa_records g join education_records er on er.id = g.education_id
+    `select g.value, g.scale, g.classification, er.field_id, c.iso2
+       from gpa_records g join education_records er on er.id = g.education_id left join countries c on c.id = er.institution_country_id
       where er.user_id = $1 and g.superseded_by is null
       order by g.created_at desc limit 1`, [userId])).rows[0];
-  const gpa = gpaRow ? { value: Number(gpaRow.value), scale: Number(gpaRow.scale), classification: gpaRow.classification, educationFieldId: gpaRow.field_id } : null;
+  const gpa = gpaRow ? { value: Number(gpaRow.value), scale: Number(gpaRow.scale), classification: gpaRow.classification, educationFieldId: gpaRow.field_id, countryIso2: gpaRow.iso2 ?? null } : null;
 
   const subj = (await db.query(
     `select distinct c.subject_id from courses c join education_records er on er.id = c.education_id
@@ -66,6 +72,6 @@ export async function loadProfileBundle(db: Db, userId: string): Promise<Profile
     englishMedium, prefFields, prefCountries, anywhere: prefs?.anywhere ?? false, fundingPref: prefs?.funding_pref ?? "no_preference",
     maxAnnualTotalEur: prefs?.max_annual_total_eur != null ? Number(prefs.max_annual_total_eur) : null,
     availableFundsEur: prefs?.available_funds_eur != null ? Number(prefs.available_funds_eur) : null,
-    targetDegreeLevel: prefs?.target_degree_level ?? null, hasResearchProposal: research?.has_proposal ?? false,
+    targetDegreeLevel: prefs?.target_degree_level ?? null, heldLevel, enrolledLevel, hasResearchProposal: research?.has_proposal ?? false,
   };
 }

@@ -225,6 +225,19 @@ Before building UI on this, create a fixture set of **25 hand-labelled student a
 
 The engine must reproduce every label. This is the acceptance test for the matching logic.
 
+## 7.1 Refinements after the first full review
+
+Behaviour now implemented that the sections above leave open:
+- **Hard filters** run before scoring and mark a result `excluded_reason` (`country`, `field`, `degree_level`, `deadline_passed`). Excluded results are stored, ranked below everything, and hidden from the dashboard, pathways and alerts. The opportunity page still opens and says why.
+- **Degree level** is judged from what the student holds (completed) or is enrolled in, never from what they want to study. A degree still in progress is `unknown`, not `met`.
+- **Eligible degree fields** are checked against the student's degree background only. A chosen target field never counts as a qualification.
+- **Language proof** requirements (IELTS, TOEFL, English-medium) are treated as alternatives: any one met is enough, all unmet is `unmet`, otherwise `unknown`. Language fit takes the best of them.
+- **Not enough data** is returned for Financial (no budget or funds), Geographic (no country preference and not "anywhere") and Language (no published test requirement).
+- **Cost** uses the sum of living components, taken from opportunity-specific rows if any, else the country rows. Amounts are euros per year. When no living data exists the result is labelled `tuition_only` and the UI says so.
+- **Over budget** caps Financial fit at Medium for a modest overage and falls to Low as the overage grows.
+- **Ranking** uses the configured weights (academic plus course carry one weight), a verification bonus of up to 5 for verified hard requirements, and an urgency bonus only for deadlines that are still ahead.
+- The fixture set lives in `test/labelled.test.ts` (55 labelled checks) and is the acceptance test for all of the above.
+
 ## 8. Still needed from you
 1. **Destination countries for launch.** The Nigeria-first focus is settled, but which 2 to 3 destinations do we seed first?
 2. **Stack:** Postgres and TypeScript by default. Confirm or change.

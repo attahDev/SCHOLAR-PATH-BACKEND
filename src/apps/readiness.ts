@@ -18,17 +18,12 @@ function nextActions(items: ReadinessItem[]): string[] {
     .sort((a, b) => b.weight - a.weight).map(i => i.status === "in_progress" ? `Finish: ${i.label}` : `Add: ${i.label}`);
 }
 
-/** Readiness for a TRACKED application: reads the application's own checklist rows. */
 export async function readinessForApplication(db: Db, applicationId: number): Promise<Readiness> {
   const rows = (await db.query(`select label, status, weight from application_requirements where application_id=$1`, [applicationId])).rows;
   const items: ReadinessItem[] = rows.map((r: any) => ({ label: r.label, status: r.status, weight: Number(r.weight) }));
   return { percent: score(items), items, nextActions: nextActions(items) };
 }
 
-/**
- * Projected readiness for an opportunity the student hasn't started tracking yet
- * (decision-logic-v2 §3.7: "Before the user tracks an opportunity, readiness is projected from the profile").
- */
 export async function projectedReadiness(db: Db, userId: string, opportunityId: number): Promise<Readiness> {
   const reqs = (await db.query(`select id, kind, value from requirements where opportunity_id=$1`, [opportunityId])).rows;
   const items: ReadinessItem[] = [];

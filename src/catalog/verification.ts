@@ -13,7 +13,6 @@ export async function oppIdFor(db: Db, t: EntityType, id: number): Promise<numbe
   return r.rows[0].id;
 }
 
-/** The fields whose accuracy the engine depends on. Their status drives the opportunity's overall status. */
 async function criticalFields(db: Db, oppId: number): Promise<Array<[EntityType, number, string]>> {
   const out: Array<[EntityType, number, string]> = [];
   if ((await db.query(`select 1 from program_details where opportunity_id = $1 and tuition_amount is not null`, [oppId])).rows.length) out.push(["opportunity", oppId, "tuition"]);
@@ -23,7 +22,6 @@ async function criticalFields(db: Db, oppId: number): Promise<Array<[EntityType,
   return out;
 }
 
-/** Derives the headline status from field-level records. Conflicting > expired > needs_verification > verified. */
 export async function refreshStatus(db: Db, oppId: number): Promise<VStatus> {
   const crit = await criticalFields(db, oppId);
   const cur = await db.query(
@@ -75,7 +73,6 @@ export async function resolveConflict(db: Db, a: { adminId: string; conflictId: 
   return recordVerification(db, { adminId: a.adminId, entityType: c.entity_type, entityId: c.entity_id, fieldName: c.field_name, status: "verified", sourceId: a.sourceId, valueSnapshot: a.resolvedValue, note: "Conflict resolved" });
 }
 
-/** Demote verified fields that have not been re-checked recently. Run nightly from the `verify` queue. */
 export async function markStale(db: Db, now: Date, maxAgeDays: number): Promise<number> {
   const cutoff = new Date(now.getTime() - maxAgeDays * 864e5);
   const stale = (await db.query(

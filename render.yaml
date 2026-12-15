@@ -1,23 +1,43 @@
-# Render Blueprint: creates the API web service and the background worker together.
-# Both point at the same Neon database via DATABASE_URL, set manually in each service's
-# environment (Neon's connection string isn't something to commit, even here).
 services:
   - type: web
-    name: pathfinder-api
+    name: scholarpath-api
     runtime: node
+    plan: starter
     buildCommand: npm install && npm run migrate
     startCommand: npx tsx src/serve.ts
+    healthCheckPath: /health
     envVars:
+      - key: INVITE_ONLY
+        value: "true"
+      - key: BETA_PREMIUM_FREE
+        value: "true"
+      - key: RUN_JOBS
+        value: "true"
       - key: DATABASE_URL
-        sync: false   # set manually in the Render dashboard from Neon's pooled connection string
+        sync: false
       - key: ALLOWED_ORIGINS
-        sync: false   # your Vercel URL(s), comma-separated
-
-  - type: worker
-    name: pathfinder-worker
-    runtime: node
-    buildCommand: npm install
-    startCommand: npx tsx src/worker.ts
-    envVars:
-      - key: DATABASE_URL
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_KEY
+        sync: false
+      - key: S3_SECRET
+        sync: false
+      - key: S3_REGION
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: CHECKOUT_RETURN_URL
         sync: false

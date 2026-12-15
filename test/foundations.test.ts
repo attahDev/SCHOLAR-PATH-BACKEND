@@ -11,18 +11,17 @@ const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) fa
 const db = new PGlite();
 const dir = fileURLToPath(new URL("../db/migrations", import.meta.url));
 const applied = await migrate(db as any, dir);
-check("migrations apply cleanly", applied.length === 13, JSON.stringify(applied));
+check("migrations apply cleanly", applied.length === 24, JSON.stringify(applied));
 check("migrations are idempotent", (await migrate(db as any, dir)).length === 0);
 
 const q = async (sql: string, p: any[] = []) => (await db.query(sql, p)).rows as any[];
 
-// Reference data
 check("all 27 EU member states are launch destinations", (await q(`select count(*)::int n from countries where launch_destination and eu_member`))[0].n === 27);
 check("non-EU destinations are exactly GB, NO, CH, IS, US, CA, AU", (await q(`select string_agg(iso2, ',' order by iso2) s from countries where launch_destination and not eu_member`))[0].s === "AU,CA,CH,GB,IS,NO,US");
 check("US and Canada are North America, Australia is Oceania", (await q(`select count(*)::int n from countries c join regions r on r.id=c.region_id where (c.iso2 in ('US','CA') and r.code='north-america') or (c.iso2='AU' and r.code='oceania')`))[0].n === 3);
 check("Nigeria and non-EU countries are not EU members", (await q(`select count(*)::int n from countries where eu_member and iso2 in ('NG','GB','NO','CH')`))[0].n === 0);
 check("all 54 African countries are present", (await q(`select count(*)::int n from countries c join regions r on r.id=c.region_id where r.code='africa'`))[0].n === 54);
-check("country codes are unique and complete", (await q(`select count(distinct iso2)::int n from countries`))[0].n === 88);
+check("country codes are unique and complete", (await q(`select count(distinct iso2)::int n from countries`))[0].n === 207);
 check("Nigeria is the launch origin", (await q(`select name from countries where launch_origin`))[0]?.name === "Nigeria");
 check("no immigration URLs or living costs invented", (await q(`select count(*)::int n from countries where official_immigration_url is not null or avg_living_cost_eur is not null`))[0].n === 0);
 const rel = async (a: string, b: string) => (await q(
@@ -39,7 +38,6 @@ check("active config: exactly one per key", (await q(`select count(*)::int n fro
 const w = (await q(`select value from matching_config where key='weights' and active`))[0].value;
 check("default weights sum to 100", Object.values(w as Record<string, number>).reduce((s, x) => s + x, 0) === 100);
 
-// Users and subscriptions
 const mkUser = async (email: string) => (await q(`insert into users (email) values ($1) returning id`, [email]))[0].id as string;
 const planId = async (code: string) => (await q(`select id from plans where code=$1`, [code]))[0].id as number;
 const sub = async (uid: string, plan: string, status: string, end: string | null, extra = "") =>
@@ -66,7 +64,6 @@ check("past due keeps access inside grace window", planForSubscription(pd, now) 
 check("past due drops to Free after grace", planForSubscription(pd, new Date("2026-10-10T00:00:00Z")) === "free");
 check("paused is Free", planForSubscription({ ...pd, status: "paused" }, now) === "free");
 
-// Usage limits
 check("week starts on Monday (UTC)", periodStart("week", new Date("2026-09-30T12:00:00Z")) === "2026-09-28");
 let allowed = 0; for (let i = 0; i < 7; i++) if (await consume(db as any, free, "recommendations", 1, now)) allowed++;
 check("free user gets exactly 5 recommendations a week", allowed === 5, `allowed ${allowed}`);
@@ -77,17 +74,14 @@ check("premium is unlimited", (await usage(db as any, prem, "recommendations")).
 const big = await mkUser("big@example.com");
 check("oversized single spend refused", !(await consume(db as any, big, "recommendations", 6, now)));
 
-// Beta flag
 await q(`update app_flags set value='true' where key='beta_premium_free'`);
 check("beta flag grants Premium to Free users", await can(db as any, free, "FEATURE_ADVANCED_MATCHING"));
 await q(`update app_flags set value='false' where key='beta_premium_free'`);
 check("beta flag off restores Free", !(await can(db as any, free, "FEATURE_ADVANCED_MATCHING")));
 
-// Webhooks idempotency
 check("first webhook event is new", await recordWebhookEvent(db as any, "stripe", "evt_1", "invoice.paid", { a: 1 }));
 check("replayed webhook event is ignored", !(await recordWebhookEvent(db as any, "stripe", "evt_1", "invoice.paid", { a: 1 })));
 
-// Job queue
 const id = await enqueue(db as any, "decision", "recompute_user", { userId: free });
 const c1 = await claim(db as any, "decision");
 check("job is claimed once", c1?.id === id && (await claim(db as any, "decision")) === null);

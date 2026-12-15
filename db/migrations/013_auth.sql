@@ -1,5 +1,3 @@
--- Real authentication: hashed passwords (users.password_hash already exists), opaque bearer
--- sessions (only a hash of the token is ever stored), and a login-attempt log for lockout.
 create table sessions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references users(id) on delete cascade,

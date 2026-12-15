@@ -1,4 +1,3 @@
--- Plans, features, limits, engine config.
 insert into features (key, description) values
   ('FEATURE_BASIC_SEARCH','Search programs and scholarships'),
   ('FEATURE_ADVANCED_SEARCH','Advanced filters'),
@@ -21,7 +20,6 @@ insert into features (key, description) values
   ('FEATURE_PATHWAYS','Alternative pathways'),
   ('FEATURE_AI_APPLICATION_ASSISTANT','AI application assistant (future, Pro)');
 
--- Prices are intentionally null until decided. Checkout must refuse a plan with no price.
 insert into plans (code, name, description, price_cents, billing_interval) values
   ('free','Free','Core discovery and profile tools',0,'none'),
   ('premium_monthly','Premium (monthly)','Advanced personalized discovery',null,'monthly'),
@@ -37,7 +35,6 @@ insert into plan_features (plan_id, feature_key)
 select p.id, f.key from plans p, features f
 where p.code in ('premium_monthly','premium_annual') and f.key <> 'FEATURE_AI_APPLICATION_ASSISTANT';
 
--- Free limits. Amounts are starting values, tunable without a deploy.
 insert into plan_limits (plan_id, limit_key, amount, period)
 select id, 'recommendations', 5, 'week' from plans where code = 'free';
 insert into plan_limits (plan_id, limit_key, amount, period)
@@ -47,5 +44,4 @@ insert into matching_config (key, version, value, active) values
   ('weights', 1, '{"academic":30,"course":25,"geographic":15,"financial":15,"funding":10,"language":5}', true),
   ('thresholds', 1, '{"fit_high":75,"fit_medium":50,"indicative_gpa_margin":0.05,"deadline_urgency_days":14}', true);
 
--- When true, everyone gets Premium entitlements (private beta).
 insert into app_flags (key, value) values ('beta_premium_free', 'false');

@@ -5,7 +5,7 @@ import { newToken, hashToken, SESSION_TTL_MS } from "./tokens.js";
 export class AuthError extends Error { constructor(public code: string, message: string) { super(message); } }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const WINDOW_MS = 15 * 60 * 1000, MAX_ATTEMPTS = 5;   // 5 failed attempts per email per 15 minutes
+const WINDOW_MS = 15 * 60 * 1000, MAX_ATTEMPTS = 5;
 
 export interface Registered { userId: string }
 export async function register(db: Db, email: string, password: string): Promise<Registered> {
@@ -19,8 +19,6 @@ export async function register(db: Db, email: string, password: string): Promise
   return { userId: r.rows[0].id };
 }
 
-/** Failed attempts within the window, regardless of which password was tried, count toward lockout --
- *  this also naturally rate-limits guessing against an email that doesn't exist. */
 async function isLockedOut(db: Db, email: string, now: Date): Promise<boolean> {
   const since = new Date(now.getTime() - WINDOW_MS).toISOString();
   const r = await db.query(`select count(*)::int c from login_attempts where lower(email)=lower($1) and success=false and at >= $2`, [email, since]);
@@ -31,7 +29,6 @@ export interface LoggedIn { token: string; userId: string; role: string; expires
 export async function login(db: Db, email: string, password: string, now = new Date(), userAgent?: string): Promise<LoggedIn> {
   if (await isLockedOut(db, email, now)) throw new AuthError("LOCKED_OUT", "Too many failed attempts. Try again later.");
   const u = (await db.query(`select id, password_hash, role from users where lower(email)=lower($1) and deleted_at is null`, [email])).rows[0];
-  // Same generic error whether the email doesn't exist or the password is wrong: don't help an attacker enumerate accounts.
   const genericFail = async () => { await db.query(`insert into login_attempts (email, success) values ($1,false)`, [email]); throw new AuthError("INVALID_CREDENTIALS", "Incorrect email or password"); };
   if (!u || !u.password_hash) return genericFail();
   if (!(await verifyPassword(password, u.password_hash))) return genericFail();
@@ -47,7 +44,6 @@ export async function logout(db: Db, token: string): Promise<void> {
   await db.query(`update sessions set revoked_at = now() where token_hash = $1 and revoked_at is null`, [hashToken(token)]);
 }
 
-/** Every unrevoked session for a user, so "log out everywhere" / a compromised-account response is possible. */
 export async function logoutAll(db: Db, userId: string): Promise<number> {
   const r = await db.query(`update sessions set revoked_at = now() where user_id = $1 and revoked_at is null returning id`, [userId]);
   return r.rows.length;
@@ -68,5 +64,5 @@ export async function changePassword(db: Db, userId: string, currentPassword: st
   const errs = passwordErrors(newPassword);
   if (errs.length) throw new AuthError("WEAK_PASSWORD", errs.join("; "));
   await db.query(`update users set password_hash=$2, updated_at=now() where id=$1`, [userId, await hashPassword(newPassword)]);
-  await logoutAll(db, userId);   // changing your password logs out every other session, including a stolen one
+  await logoutAll(db, userId);
 }

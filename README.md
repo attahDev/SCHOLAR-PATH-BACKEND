@@ -52,7 +52,16 @@ docs/                  Product and architecture specs written before the code
 npm install
 npm test                              # everything, in-memory, no setup required
 DATABASE_URL=postgres://... npm run migrate   # apply to a real Postgres instance
+npm run dev                           # whole API on :3000, embedded database in .devdata, sample data, job runner included
 ```
+
+To load catalog records you have sourced, copy `data/catalog-template.json`, fill it in, and run
+`npx tsx scripts/import-catalog.ts yourfile.json` (add `DEV_DB=.devdata` to load the dev database). Records land as pending
+imports with their validation errors, never published. Verify each field under Admin before activating. Where the reference
+data comes from, and how good it is, is in `docs/data-sources.md`.
+
+`npm run dev` seeds a few clearly labelled sample opportunities and an admin (`admin@dev.local` / `dev-admin-pass-1`).
+Password reset emails print to the console. Run the frontend next to it with `VITE_API_URL=http://localhost:3000`.
 
 ## The matching engine (`src/decision/`)
 
@@ -104,54 +113,15 @@ matching/decision engine described above.
 
 ## What's built vs. what's next
 
-Built: reference data, entitlements, job queue, catalog intake with field-level verification,
-the student profile module, the matching/decision engine, saved opportunities, the application
-tracker with readiness scoring, side-by-side comparison, and a thin HTTP API over all of it.
+Built: reference data, entitlements, job queue, catalog intake with field-level verification (and an
+admin review screen for it), the student profile module, the matching/decision engine, saved
+opportunities and saved searches with alerts, the application tracker with readiness scoring,
+side-by-side comparison, a thin HTTP API with password authentication and password reset, the
+notification system, Paystack billing, user problem reports, product metrics events, document
+upload through S3-compatible storage, and a Gemini-backed advisor.
 
-## Notifications (`src/notify/`)
-
-- **Idempotent by construction.** Every notification is keyed by `(user, channel, type, entity,
-  day_bucket)` with a real unique constraint, so a deadline reminder for the same threshold, a
-  digest for the same ISO week, or a "new match" alert for the same opportunity can never be queued
-  twice, no matter how many times the trigger runs. This caught a real, easy-to-miss bug during
-  testing: Postgres treats `NULL <> NULL` even inside a unique index, so a digest's `entity_id`
-  (which has no single entity) has to be an empty string, not `null`, or the uniqueness check
-  silently does nothing and duplicates slip through.
-- **WhatsApp is off by default**, per the product docs — it needs its own opt-in and business-API
-  setup, so only email and in-app are on out of the box.
-- **A daily send cap per channel** ties into the same "don't send generic spam" principle from the
-  product docs; anything over the cap is recorded as `skipped`, not silently dropped or lost.
-- **The digest only sends when there's something to report** — a quiet week produces no notification
-  at all, rather than an empty "0 new opportunities" email.
-- Delivery is behind a `Sender` interface so a real provider (SES, WhatsApp Business API) can be
-  dropped in later without touching the trigger or queueing logic; tests use a `RecordingSender`.
-
-## Authentication (`src/auth/`)
-
-- **Passwords are hashed with scrypt** (salted, timing-safe comparison on verify), stored in a
-  self-describing format (`scrypt$salt$hash`) so the algorithm can change later without breaking
-  existing accounts.
-- **Sessions are opaque bearer tokens.** Only a SHA-256 hash of the token is ever stored — a
-  database leak alone can't be replayed as a working session.
-- **Login failures are rate-limited per email**, not per IP, and — deliberately — a wrong password
-  and a nonexistent email return the exact same error, so failed logins can't be used to enumerate
-  which emails have accounts.
-- **Changing your password logs out every other session**, including one an attacker might be
-  holding.
-- The HTTP API (`src/api/server.ts`) now requires a real `Authorization: Bearer <token>` on every
-  route except `/health`, `/auth/register`, and `/auth/login` — the earlier `x-user-id` trusted
-  header is gone.
-
-## What's built vs. what's next
-
-Built: reference data, entitlements, job queue, catalog intake with field-level verification,
-the student profile module, the matching/decision engine, saved opportunities, the application
-tracker with readiness scoring, side-by-side comparison, a thin HTTP API secured with real
-password-based authentication, and the notification system.
-
-Not yet built, by design (deferred, not forgotten): billing provider integration (Stripe or
-similar), OAuth/Google sign-in (the `auth_provider` column already anticipates it), password-reset
-flow, and the frontend proper (see SCHOLAR-PATH-FRONTEND, linked above).
+Not built yet: Google sign-in (the `auth_provider` column already anticipates it), WhatsApp delivery,
+the data-quality metrics from the spec (verification rate, stale rate), and real catalog data.
 
 ## Background
 
@@ -175,10 +145,18 @@ on both services (use Neon's **pooled** connection string — the host has `-poo
 
 The web service's build step runs `npm run migrate` automatically, so schema changes ship on deploy.
 
-**Still needed before this is a real deployment, not just a reachable one:**
-- An object storage provider (R2/S3) for document uploads — `documents.storage_ref` is a bare
-  string today, nothing writes an actual file to it yet.
-- A real `Sender` implementation in `src/notify/sender.ts` (Resend/Postmark/SES) — the worker
-  currently uses `RecordingSender`, which logs and sends nothing.
-- Frontend work to actually call this API: SCHOLAR-PATH-FRONTEND's prototype matching logic runs
-  entirely client-side on fake data and has no `fetch` calls to this backend at all yet.
+**Environment variables**
+
+| Service | Variable | What it does |
+| --- | --- | --- |
+| web, worker | `DATABASE_URL` | Neon pooled connection string |
+| web | `ALLOWED_ORIGINS` | Frontend URL(s), comma separated |
+| web | `APP_URL` | Frontend base URL, used in password reset links |
+| web | `INVITE_ONLY`, `BETA_PREMIUM_FREE`, `RUN_JOBS` | Invite-only sign-up, free Premium limits during the beta, and running the background jobs inside the web service |
+| web | `PAYSTACK_SECRET_KEY`, `CHECKOUT_RETURN_URL` | Billing |
+| web, worker | `BREVO_API_KEY`, `EMAIL_FROM` | Email through Brevo. Without them nothing is delivered and a warning is logged |
+| web | `GEMINI_API_KEY`, `GEMINI_MODEL` | Advisor. Model defaults to `gemini-3.7-flash`. Without a key the advisor routes return 503 |
+| web | `S3_ENDPOINT`, `S3_BUCKET`, `S3_KEY`, `S3_SECRET`, `S3_REGION` | Document storage (R2 or S3). `S3_ENDPOINT` is the host only. The bucket needs a CORS rule allowing PUT from the frontend origin. Without these, upload routes return 503 |
+
+**Still needed before this is a real deployment, not just a reachable one:** real catalog data,
+and the bucket CORS rule above.

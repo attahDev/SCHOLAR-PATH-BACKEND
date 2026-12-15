@@ -1,0 +1,45 @@
+import type { Db } from "./db.js";
+import { claim, complete, fail, type Queue } from "./jobs.js";
+import { recomputeUser } from "./decision/engine.js";
+import { onDecisionsUpdated, runNightly } from "./notify/worker.js";
+import { newMatchAlerts, searchAlerts } from "./notify/triggers.js";
+import type { Sender } from "./notify/sender.js";
+
+const QUEUES: Queue[] = ["decision", "ingest", "verify", "notify", "digest", "export"];
+
+export async function processOne(db: Db, queue: Queue): Promise<boolean> {
+  const job = await claim(db, queue);
+  if (!job) return false;
+  try {
+    if (queue === "decision" && job.type === "recompute_user") {
+      await recomputeUser(db, job.payload.userId);
+      await onDecisionsUpdated(db, job.payload.userId);
+    } else if (queue === "notify" && job.type === "new_match_alerts") {
+      await newMatchAlerts(db, job.payload.userId);
+      await searchAlerts(db, job.payload.userId);
+    }
+    await complete(db, job.id);
+  } catch (e: any) {
+    console.error(`Job ${job.id} (${queue}/${job.type}) failed:`, e?.message);
+    await fail(db, job.id, e?.message ?? "Unknown error");
+  }
+  return true;
+}
+
+export async function pollLoop(db: Db, ms = 2000): Promise<never> {
+  for (;;) {
+    let did = false;
+    for (const q of QUEUES) if (await processOne(db, q).catch(() => false)) did = true;
+    if (!did) await new Promise(r => setTimeout(r, ms));
+  }
+}
+
+export async function nightlyLoop(db: Db, sender: Sender): Promise<never> {
+  for (;;) {
+    const now = new Date();
+    const next = new Date(now); next.setUTCHours(6, 0, 0, 0); if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+    await new Promise(r => setTimeout(r, next.getTime() - now.getTime()));
+    try { console.log("Nightly run:", await runNightly(db, sender)); }
+    catch (e) { console.error("Nightly run failed:", e); }
+  }
+}

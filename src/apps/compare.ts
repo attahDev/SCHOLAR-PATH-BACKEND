@@ -9,11 +9,6 @@ export interface CompareResult { opportunities: Array<{ id: number; title: strin
 const money = (n: number | null | undefined) => n == null ? "Not provided" : `€${n.toLocaleString()}`;
 const fundingLabel: Record<string, string> = { full: "Full", partial: "Partial", waiver: "Tuition waiver", stipend: "Stipend", assistantship: "Assistantship", none: "None found" };
 
-/**
- * Side-by-side comparison for 2-3 opportunities. Deliberately produces no "winner" and no
- * aggregate score (decision-logic-v2 §3.8) -- missing data reads "Not provided" / "No published
- * cutoff" rather than a blank cell, so the absence of information is never confused with a "no".
- */
 export async function compareOpportunities(db: Db, userId: string, opportunityIds: number[]): Promise<CompareResult> {
   if (opportunityIds.length < 2 || opportunityIds.length > 3) throw new AppsError("INVALID", "Compare 2 or 3 opportunities at a time");
   const exists = (await db.query(`select id from opportunities where id = any($1::int[])`, [opportunityIds])).rows.map((r: any) => r.id);

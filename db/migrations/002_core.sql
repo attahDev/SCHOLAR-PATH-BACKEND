@@ -1,4 +1,3 @@
--- Identity, profile shell, consent, billing/entitlements, jobs, audit, config.
 create table users (
   id uuid primary key default gen_random_uuid(),
   email text not null,
@@ -21,7 +20,7 @@ create table user_profiles (
   whatsapp_number text,
   academic_status text,
   onboarding_step smallint not null default 0,
-  profile_version int not null default 1,   -- bumped on change; decision results store the version they used
+  profile_version int not null default 1,
   updated_at timestamptz not null default now()
 );
 
@@ -35,7 +34,6 @@ create table consents (
 );
 create index consents_user_idx on consents(user_id, type);
 
--- Plans and entitlements (data, not code branches)
 create table features (
   key text primary key,
   description text
@@ -46,7 +44,7 @@ create table plans (
   code text not null unique,
   name text not null,
   description text,
-  price_cents int,              -- null until pricing is decided; checkout must refuse null prices
+  price_cents int,
   currency char(3) not null default 'EUR',
   billing_interval text not null default 'none' check (billing_interval in ('none','monthly','annual')),
   active boolean not null default true
@@ -58,7 +56,6 @@ create table plan_features (
   primary key (plan_id, feature_key)
 );
 
--- No row for a limit key means unlimited on that plan.
 create table plan_limits (
   plan_id int not null references plans(id) on delete cascade,
   limit_key text not null,
@@ -104,10 +101,9 @@ create table webhook_events (
   payload jsonb not null,
   received_at timestamptz not null default now(),
   processed_at timestamptz,
-  unique (provider, provider_event_id)   -- idempotency: the same event is never stored twice
+  unique (provider, provider_event_id)
 );
 
--- Background work: decision, ingest, verify, notify, digest, export
 create table jobs (
   id bigserial primary key,
   queue text not null check (queue in ('decision','ingest','verify','notify','digest','export')),
@@ -133,7 +129,6 @@ create table audit_log (
 );
 create index audit_entity_idx on audit_log(entity, entity_id);
 
--- Versioned, tunable engine settings (weights, thresholds)
 create table matching_config (
   key text not null,
   version int not null,

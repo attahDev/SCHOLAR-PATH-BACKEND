@@ -1,4 +1,3 @@
--- Non-EU destinations: UK, Norway, Switzerland, Iceland, United States, Canada, Australia.
 insert into countries (iso2, name, region_id, launch_destination, eu_member)
 select v.iso2, v.name, r.id, true, false
 from (values

@@ -1,6 +1,5 @@
 import type { Db } from "../db.js";
 
-/** Weighted checklist. Keys mirror the "Add X -> +Y%" pattern from the MVP spec. */
 const WEIGHTS: Record<string, number> = {
   personal: 10, status: 5, education: 15, gpa: 10, target_fields: 10, target_degree: 5,
   destinations: 10, budget: 10, funding: 5, language: 10, documents_core: 10,
@@ -8,7 +7,8 @@ const WEIGHTS: Record<string, number> = {
 
 export interface CompletenessResult { percent: number; missing: Array<{ key: string; label: string; gain: number }> }
 
-export async function profileCompleteness(db: Db, userId: string): Promise<CompletenessResult> {
+export async function profileCompleteness(db: Db, userId: string, opts: { documents?: boolean } = {}): Promise<CompletenessResult> {
+  const docs = opts.documents !== false;
   const p = (await db.query(`select * from user_profiles where user_id=$1`, [userId])).rows[0];
   const edu = (await db.query(`select id from education_records where user_id=$1`, [userId])).rows;
   const hasGpa = edu.length && (await db.query(`select 1 from gpa_records where education_id=any($1) and superseded_by is null limit 1`, [edu.map((e: any) => e.id)])).rows.length;
@@ -37,8 +37,9 @@ export async function profileCompleteness(db: Db, userId: string): Promise<Compl
     destinations: "Add target countries or select anywhere", budget: "Add your budget", funding: "Set a funding preference",
     language: "Add English proficiency", documents_core: "Upload CV, transcript and degree certificate",
   };
-  const total = Object.values(WEIGHTS).reduce((s, w) => s + w, 0);
-  const earned = Object.entries(have).reduce((s, [k, ok]) => s + (ok ? WEIGHTS[k] : 0), 0);
-  const missing = Object.entries(have).filter(([, ok]) => !ok).map(([k]) => ({ key: k, label: labels[k], gain: Math.round((WEIGHTS[k] / total) * 100) }));
+  const keys = Object.keys(have).filter(k => docs || k !== "documents_core");
+  const total = keys.reduce((s, k) => s + WEIGHTS[k], 0);
+  const earned = keys.reduce((s, k) => s + (have[k] ? WEIGHTS[k] : 0), 0);
+  const missing = keys.filter(k => !have[k]).map((k) => ({ key: k, label: labels[k], gain: Math.round((WEIGHTS[k] / total) * 100) }));
   return { percent: Math.round((earned / total) * 100), missing };
 }

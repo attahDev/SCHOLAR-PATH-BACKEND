@@ -2,11 +2,6 @@ import type { Db } from "../db.js";
 import { consume } from "../entitlements.js";
 import { AppsError } from "./common.js";
 
-/**
- * Spends one unit of the 'saved_opportunities' usage limit only on a genuinely new save.
- * Free plans cap total lifetime saves; Premium has no row for this limit key, so consume() always
- * succeeds for them (see entitlements.ts: no plan_limits row = unlimited).
- */
 export async function saveOpportunity(db: Db, userId: string, opportunityId: number): Promise<void> {
   const already = await db.query(`select 1 from saved_opportunities where user_id=$1 and opportunity_id=$2`, [userId, opportunityId]);
   if (already.rows.length) return;

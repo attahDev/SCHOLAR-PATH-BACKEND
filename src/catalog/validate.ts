@@ -8,7 +8,6 @@ const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFin
 const isDate = (x: unknown) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) && !isNaN(Date.parse(x));
 const isUrl = (x: unknown) => { try { return typeof x === "string" && /^https?:$/.test(new URL(x).protocol); } catch { return false; } };
 
-/** Validates a staged record. Returns human-readable errors; empty means valid. */
 export async function validateStaged(db: Db, p: any): Promise<string[]> {
   const e: string[] = [];
   const need = (ok: boolean, msg: string) => { if (!ok) e.push(msg); };

@@ -3,7 +3,6 @@ import { assertOwner, touchProfile, ProfileError } from "./common.js";
 
 export interface CourseInput { name: string; code?: string; credits: number; grade: string; gradePoint: number; subjectSlug?: string; semester?: string; session?: string }
 
-/** Credit-weighted GPA over a set of courses. Supports one or many semesters at once. */
 export function calculateGpa(courses: CourseInput[]): { gpa: number; totalCredits: number } {
   const totalCredits = courses.reduce((s, c) => s + c.credits, 0);
   if (totalCredits === 0) throw new ProfileError("NO_CREDITS", "At least one course with credits is required");
@@ -24,10 +23,6 @@ export async function saveCourses(db: Db, userId: string, educationId: number, c
   return { gpaRecordId: await recordGpa(db, userId, educationId, gpa, 5, "calculated"), gpa };
 }
 
-/**
- * Records a new GPA value. Never overwrites a prior record: the old row is marked
- * superseded_by and stays queryable, so history is preserved (v1/v2 spec rule 2).
- */
 export async function recordGpa(db: Db, userId: string, educationId: number, value: number, scale: number, source: "entered" | "calculated", classification?: string): Promise<number> {
   await assertOwner(db, userId);
   const edu = await db.query(`select 1 from education_records where id=$1 and user_id=$2`, [educationId, userId]);
@@ -45,10 +40,6 @@ export async function gpaHistory(db: Db, educationId: number) {
   return (await db.query(`select id, value, scale, classification, source, superseded_by, created_at from gpa_records where education_id=$1 order by created_at`, [educationId])).rows;
 }
 
-/**
- * Converts a GPA to a target grading system. University-specific rules take precedence
- * over the generic proportional conversion, per the spec's "never claim official equivalency" rule.
- */
 export async function convertGpa(db: Db, gpaRecordId: number, targetSystemId: number): Promise<{ value: number; method: "official" | "institution" | "indicative"; ruleId: number | null; label: string }> {
   const g = (await db.query(`select value, scale from gpa_records where id=$1`, [gpaRecordId])).rows[0];
   if (!g) throw new ProfileError("NOT_FOUND", "GPA record not found");
@@ -60,7 +51,6 @@ export async function convertGpa(db: Db, gpaRecordId: number, targetSystemId: nu
 
   let value: number, method: "official" | "institution" | "indicative", ruleId: number | null = null;
   if (rule && rule.method !== "indicative") {
-    // Institution/official formula rules are stored as data; only the well-known Bavarian formula is implemented here.
     if (rule.rule?.formula?.includes("Nmax")) {
       const Nmax = rule.rule.vars?.Nmax_value ?? g.scale, Nmin = rule.rule.vars?.Nmin_value ?? 1;
       value = Math.round((1 + 3 * (Nmax - g.value) / (Nmax - Nmin)) * 1000) / 1000;

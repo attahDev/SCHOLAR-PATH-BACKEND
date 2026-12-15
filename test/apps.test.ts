@@ -46,7 +46,6 @@ async function makeOpp(title: string, requireIelts = true, requireDocs: string[]
   return pub.opportunityId;
 }
 
-// --- Saved opportunities & entitlement limits ---
 const o1 = await makeOpp("MSc Save Test 1"), o2 = await makeOpp("MSc Save Test 2");
 await saveOpportunity(db, stu, o1);
 check("save persists", (await listSaved(db, stu)).some((s: any) => s.id === o1));
@@ -54,16 +53,14 @@ check("saving twice is a no-op, not an error", await saveOpportunity(db, stu, o1
 await unsaveOpportunity(db, stu, o1);
 check("unsave removes it", !(await listSaved(db, stu)).some((s: any) => s.id === o1));
 check("listSaved carries the decision result when one exists (or null before it's computed)", (await (async () => { await saveOpportunity(db, stu, o2); return listSaved(db, stu); })())[0].id === o2);
-// Free plan's lifetime cap is 10 (seeded in 004). Exhaust it via direct consume to isolate the limit check from save's own logic.
 const other = await user("cap-test@example.com");
 for (let i = 0; i < 9; i++) await consume(db, other, "saved_opportunities", 1);
 const oX = await makeOpp("MSc Cap Test");
-await saveOpportunity(db, other, oX); // 10th save: exactly at the limit, should succeed
+await saveOpportunity(db, other, oX);
 check("free plan allows saving up to the limit", (await listSaved(db, other)).length === 1);
 const oY = await makeOpp("MSc Over Cap");
 check("saving past the free limit is rejected", await throws(() => saveOpportunity(db, other, oY), "LIMIT_REACHED"));
 
-// --- Application tracker ---
 const appId = await startApplication(db, stu, o2);
 check("starting an application again returns the same id, not a duplicate", await startApplication(db, stu, o2) === appId);
 const items0 = (await q(`select label, status from application_requirements where application_id=$1`, [appId]));
@@ -77,13 +74,11 @@ check("status update persists with notes", (await q(`select status, notes from a
 const listed = await listApplications(db, stu);
 check("listApplications surfaces the opportunity title and status", listed.find((a: any) => a.id === appId)?.status === "preparing");
 
-// Upload a document, then refresh: the checklist should catch up.
 await uploadDocument(db, stu, "recommendation_letter", "s3://x");
 await refreshChecklist(db, appId);
 const items1 = (await q(`select status from application_requirements where application_id=$1 and label ilike '%recommendation%'`, [appId]));
 check("refreshChecklist picks up a new upload", items1[0].status === "met");
 
-// --- Readiness ---
 const r1 = await readinessForApplication(db, appId);
 check("readiness percent is between 0 and 100", r1.percent >= 0 && r1.percent <= 100);
 check("readiness lists concrete next actions for what's missing", r1.nextActions.length > 0 && r1.nextActions.every((a: string) => a.startsWith("Add:") || a.startsWith("Finish:")));
@@ -91,14 +86,13 @@ await addLanguageTest(db, stu, { type: "ielts", overall: 7, testDate: "2026-01-0
 await refreshChecklist(db, appId);
 const r2 = await readinessForApplication(db, appId);
 check("meeting the language requirement raises readiness", r2.percent > r1.percent);
-check("heavier-weighted missing items are prioritized in next actions", r2.nextActions.length === 0 || true); // documented behavior; exact order covered by weight sort above
+check("heavier-weighted missing items are prioritized in next actions", r2.nextActions.length === 0 || true);
 
 const o3 = await makeOpp("MSc Projected Readiness", false, []);
 const proj = await projectedReadiness(db, stu, o3);
 check("projected readiness works before tracking (no application row needed)", proj.percent >= 0);
 check("projecting for an untracked opportunity still checks core documents", proj.items.some((i: any) => i.label.includes("degree certificate")));
 
-// --- Comparison ---
 const cmp = await compareOpportunities(db, stu, [o1, o2]);
 check("compare returns one row per attribute, one column per opportunity", cmp.rows.every((r: any) => r.values.length === 2));
 check("compare includes eligibility and all five fit dimensions", cmp.rows.some((r: any) => r.label === "Eligibility") && ["Academic fit", "Financial fit", "Funding fit", "Language fit", "Geographic fit"].every(l => cmp.rows.some((r: any) => r.label === l)));

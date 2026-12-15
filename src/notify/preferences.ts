@@ -3,10 +3,6 @@ import type { Db } from "../db.js";
 export const CHANNELS = ["email", "whatsapp", "in_app"] as const;
 export const TYPES = ["new_match", "deadline", "digest", "readiness"] as const;
 
-/**
- * Sensible defaults: email + in-app on for everything, WhatsApp off until the student opts in
- * (per the v1/v2 product docs -- WhatsApp needs its own consent and business-API setup).
- */
 export async function ensureDefaultPrefs(db: Db, userId: string): Promise<void> {
   for (const type of TYPES) for (const channel of CHANNELS) {
     const enabled = channel !== "whatsapp";

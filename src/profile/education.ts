@@ -7,12 +7,10 @@ export interface EducationInput {
 }
 const LEVELS = ["secondary", "bachelor", "master", "phd", "other"];
 
-/** A user can hold multiple education records (v1/v2 spec: education is a list, not a single record). */
 export async function addEducation(db: Db, userId: string, e: EducationInput): Promise<number> {
   await assertOwner(db, userId);
   if (!LEVELS.includes(e.degreeLevel)) throw new ProfileError("INVALID", `Unknown degreeLevel ${e.degreeLevel}`);
   if (e.status !== "enrolled" && e.endYear == null) {
-    // Allowed: an in-progress undergraduate is not forced to give a graduation date they don't have.
   }
   const country = e.institutionCountryIso2 ? (await db.query(`select id from countries where iso2=$1`, [e.institutionCountryIso2])).rows[0]?.id ?? null : null;
   const field = e.fieldSlug ? (await db.query(`select id from fields where slug=$1`, [e.fieldSlug])).rows[0]?.id ?? null : null;

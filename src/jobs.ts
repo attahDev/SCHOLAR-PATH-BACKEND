@@ -7,7 +7,6 @@ export async function enqueue(db: Db, queue: Queue, type: string, payload: objec
   return r.rows[0].id;
 }
 
-/** Claim one ready job. `for update skip locked` lets many workers run without double-processing. */
 export async function claim(db: Db, queue: Queue) {
   const r = await db.query(
     `update jobs set status = 'running', locked_at = now(), attempts = attempts + 1
@@ -19,7 +18,6 @@ export async function claim(db: Db, queue: Queue) {
 
 export async function complete(db: Db, id: number) { await db.query(`update jobs set status = 'done' where id = $1`, [id]); }
 
-/** Retry with exponential backoff until max_attempts, then mark failed. */
 export async function fail(db: Db, id: number, error: string) {
   await db.query(
     `update jobs set last_error = $2,

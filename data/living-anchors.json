@@ -1,0 +1,218 @@
+[
+ {
+  "iso2": "DE",
+  "amount": 992,
+  "currency": "EUR",
+  "per": "month",
+  "year": 2026,
+  "source": "https://allemagneenfrance.diplo.de/fr-de/service/visa/2541346-2541346",
+  "note": "Student visa minimum set by the Federal Foreign Office (BAfoeG rate)"
+ },
+ {
+  "iso2": "GB",
+  "amount": 1203,
+  "currency": "GBP",
+  "per": "month",
+  "year": 2026,
+  "source": "https://garthcoates.com/student-visa-maintenance-requirement-rises-from-30-november-2026/",
+  "note": "Outside London, applications from 30 Nov 2026. London is 1570 a month. The visa counts up to 9 months, annualised here"
+ },
+ {
+  "iso2": "CA",
+  "amount": 23448,
+  "currency": "CAD",
+  "per": "year",
+  "year": 2026,
+  "source": "https://immigration.ca/?p=330932",
+  "note": "IRCC minimum for a single applicant outside Quebec from 1 Sep 2026. Quebec is higher"
+ },
+ {
+  "iso2": "AU",
+  "amount": 29710,
+  "currency": "AUD",
+  "per": "year",
+  "year": 2026,
+  "source": "https://acu.edu.au/international-students/arriving-and-living-in-australia/living-costs",
+  "note": "Home Affairs minimum living costs for a single student"
+ },
+ {
+  "iso2": "FR",
+  "amount": 877.5,
+  "currency": "EUR",
+  "per": "month",
+  "year": 2026,
+  "source": "https://www.uni2study.com/articles/proof-of-funds-non-eu-students",
+  "note": "Minimum resources for a long-stay student visa from 1 Aug 2026"
+ },
+ {
+  "iso2": "NL",
+  "amount": 1180,
+  "currency": "EUR",
+  "per": "month",
+  "year": 2026,
+  "source": "https://www.rug.nl/education/application-enrolment-tuition-fees/admission/procedures/application-informatie/visa-immigration/application-procedure-mvv-and-residence-permit",
+  "note": "IND study norm for 2026 as published by a Dutch university. Other sources quote 1130.77 or 1225"
+ },
+ {
+  "iso2": "IE",
+  "amount": 10000,
+  "currency": "EUR",
+  "per": "year",
+  "year": 2026,
+  "source": "https://www.studycountry.com/proof-of-funds-by-country/",
+  "note": "Immigration proof of funds per academic year"
+ },
+ {
+  "iso2": "SE",
+  "amount": 127872,
+  "currency": "SEK",
+  "per": "year",
+  "year": 2026,
+  "source": "https://www.studycountry.com/proof-of-funds-by-country/",
+  "note": "Migrationsverket requirement of 10656 a month for applications in 2026"
+ },
+ {
+  "iso2": "NO",
+  "amount": 170368,
+  "currency": "NOK",
+  "per": "year",
+  "year": 2026,
+  "source": "https://www.studycountry.com/proof-of-funds-by-country/",
+  "note": "Requirement for the 2026-27 academic year"
+ },
+ {
+  "iso2": "DK",
+  "amount": 7426,
+  "currency": "DKK",
+  "per": "month",
+  "year": 2026,
+  "source": "https://nyidanmark.dk/uk-UA/Words-and-concepts/SIRI/Self-support---SIRI",
+  "note": "Self-support level for 2026, up to 12 months"
+ },
+ {
+  "iso2": "CH",
+  "amount": 21000,
+  "currency": "CHF",
+  "per": "year",
+  "year": 2026,
+  "source": "https://www.studycountry.com/proof-of-funds-by-country/",
+  "note": "Canton-set. Zurich 21000, Geneva 20000"
+ },
+ {
+  "iso2": "PL",
+  "amount": 1010,
+  "currency": "PLN",
+  "per": "month",
+  "year": 2026,
+  "source": "https://www.studycountry.com/proof-of-funds-by-country/",
+  "note": "Left after housing costs, so it understates total living cost"
+ },
+ {
+  "iso2": "ES",
+  "amount": 600,
+  "currency": "EUR",
+  "per": "month",
+  "year": 2026,
+  "source": "https://www.uni2study.com/articles/proof-of-funds-non-eu-students",
+  "note": "Tied to the national IPREM figure"
+ },
+ {
+  "iso2": "BE",
+  "amount": 803,
+  "currency": "EUR",
+  "per": "month",
+  "year": 2026,
+  "source": "https://www.odisee.be/sites/default/files/public/2025-01/Visa_2526.pdf",
+  "note": "Per month for 2025-26, as published by a Belgian university"
+ },
+ {
+  "iso2": "PT",
+  "amount": 920,
+  "currency": "EUR",
+  "per": "month",
+  "year": 2026,
+  "source": "https://expatsi.com/visas/portugal/student-visa",
+  "note": "100 percent of the 2026 minimum wage (Decreto-Lei 139/2025). One guide quotes about 760, which looks out of date"
+ },
+ {
+  "iso2": "FI",
+  "amount": 800,
+  "currency": "EUR",
+  "per": "month",
+  "year": 2026,
+  "source": "https://migri.fi/en/income-requirement-for-students",
+  "note": "Finnish Immigration Service requirement since 1 Nov 2024, 9600 a year"
+ },
+ {
+  "iso2": "IT",
+  "amount": 10179.85,
+  "currency": "EUR",
+  "per": "year",
+  "year": 2026,
+  "source": "https://www.esteri.it/en/?p=46017",
+  "note": "Foreign Ministry figure for academic years 2026-27 and 2027-28, up from about 6950"
+ },
+ {
+  "iso2": "CZ",
+  "amount": 3130,
+  "currency": "CZK",
+  "per": "month",
+  "year": 2024,
+  "source": "https://monitor.icef.com/2024/04/comparing-student-visa-proof-of-funds-requirements-across-20-study-destinations",
+  "note": "Older figure, a bare minimum"
+ },
+ {
+  "iso2": "JP",
+  "amount": 2000000,
+  "currency": "JPY",
+  "per": "year",
+  "year": 2024,
+  "source": "https://monitor.icef.com/2024/04/comparing-student-visa-proof-of-funds-requirements-across-20-study-destinations",
+  "note": "Older figure"
+ },
+ {
+  "iso2": "KR",
+  "amount": 20000,
+  "currency": "USD",
+  "per": "year",
+  "year": 2024,
+  "source": "https://monitor.icef.com/2024/04/comparing-student-visa-proof-of-funds-requirements-across-20-study-destinations",
+  "note": "Older figure, a proof-of-funds sum rather than a living cost"
+ },
+ {
+  "iso2": "CN",
+  "amount": 2500,
+  "currency": "USD",
+  "per": "year",
+  "year": 2024,
+  "source": "https://monitor.icef.com/2024/04/comparing-student-visa-proof-of-funds-requirements-across-20-study-destinations",
+  "note": "Older figure, a bare minimum"
+ },
+ {
+  "iso2": "SG",
+  "amount": 8400,
+  "currency": "SGD",
+  "per": "year",
+  "year": 2024,
+  "source": "https://monitor.icef.com/2024/04/comparing-student-visa-proof-of-funds-requirements-across-20-study-destinations",
+  "note": "Older figure"
+ },
+ {
+  "iso2": "NZ",
+  "amount": 20000,
+  "currency": "NZD",
+  "per": "year",
+  "year": 2026,
+  "source": "https://www.studycountry.com/proof-of-funds-by-country/",
+  "note": "Immigration New Zealand minimum per year"
+ },
+ {
+  "iso2": "AE",
+  "amount": 15000,
+  "currency": "USD",
+  "per": "year",
+  "year": 2024,
+  "source": "https://monitor.icef.com/2024/04/comparing-student-visa-proof-of-funds-requirements-across-20-study-destinations",
+  "note": "One university's figure (Abu Dhabi University), not a national rule"
+ }
+]

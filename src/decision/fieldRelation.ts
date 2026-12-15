@@ -1,6 +1,5 @@
 import type { Db } from "../db.js";
 
-/** Best relation weight between the opportunity's field and any of the user's chosen/background fields. Exact match = 1. */
 export async function bestFieldRelation(db: Db, opportunityFieldId: number, candidateFieldIds: number[]): Promise<number> {
   if (candidateFieldIds.includes(opportunityFieldId)) return 1;
   if (!candidateFieldIds.length) return 0;

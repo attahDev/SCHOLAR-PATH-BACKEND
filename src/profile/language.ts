@@ -28,7 +28,6 @@ export async function setEnglishMedium(db: Db, userId: string, educationId: numb
   await touchProfile(db, userId);
 }
 
-/** A test past its expiry date is treated as not current. IELTS/TOEFL are typically valid two years. */
 export async function currentTests(db: Db, userId: string, now = new Date()) {
   return (await db.query(
     `select * from language_tests where user_id = $1 and (expires_at is null or expires_at >= $2) order by test_date desc nulls last`,

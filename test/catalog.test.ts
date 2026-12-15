@@ -26,7 +26,6 @@ const program = (over: any = {}) => ({
     { kind: "prerequisite_subjects", operator: "has", value: { subjects: ["calculus", "programming"] } }],
   deadlines: [{ type: "admission", closesOn: "2027-01-15", intake: "Oct 2027" }], ...over });
 
-// --- Validation ---
 const bad = async (over: any) => (await stageRecord(db, { origin: "manual", extracted: program(over) })).errors;
 check("valid record has no errors", (await stageRecord(db, { origin: "manual", extracted: program() })).errors.length === 0);
 check("missing source URL rejected", (await bad({ source: { url: "not a url", type: "university" } })).some(e => e.includes("source")));
@@ -38,7 +37,6 @@ check("unknown country rejected", (await bad({ university: { name: "X", countryI
 check("sponsored without a label rejected", (await bad({ sponsored: true })).some(e => e.includes("sponsorLabel")));
 check("programs need a university", (await bad({ university: undefined })).length > 0);
 
-// --- Staging and publishing ---
 const s1 = await stageRecord(db, { origin: "manual", extracted: program(), confidence: 0.95 });
 check("non-admin cannot publish", await throws(() => publishStaged(db, s1.id, student), "FORBIDDEN"));
 const bs = await stageRecord(db, { origin: "manual", extracted: program({ title: "x" }) });
@@ -56,7 +54,6 @@ const rj = await stageRecord(db, { origin: "scraper", extracted: program(), conf
 await rejectStaged(db, rj.id, admin, "low confidence");
 check("rejected record stays out of the catalog", (await q(`select status from ingestion_staging where id=$1`, [rj.id]))[0].status === "rejected");
 
-// --- Duplicates ---
 check("token normalization ignores degree wording", titleTokens("Master of Science in Data Science").join() === titleTokens("MSc Data Science").join());
 const dup1 = await stageRecord(db, { origin: "manual", extracted: program({ title: "Master of Science in Data Science" }) });
 check("exact duplicate blocked even with different wording", await throws(() => publishStaged(db, dup1.id, admin), "DUPLICATE"));
@@ -67,12 +64,10 @@ check("jaccard sanity", jaccard(["a", "b"], ["a", "b"]) === 1 && jaccard(["a"], 
 await archive(db, p2.opportunityId, admin, "test duplicate");
 check("archived records free up their dedupe key", (await q(`select status from opportunities where id=$1`, [p2.opportunityId]))[0].status === "archived");
 
-// --- Activation ---
 check("non-admin cannot activate", await throws(() => activate(db, opp.id, student), "FORBIDDEN"));
 await activate(db, opp.id, admin);
 check("admin activates a draft", (await q(`select status from opportunities where id=$1`, [opp.id]))[0].status === "active");
 
-// --- Field-level verification ---
 const reqs = await q(`select id from requirements where opportunity_id=$1 order by id`, [opp.id]);
 const dl = (await q(`select id from deadlines where opportunity_id=$1`, [opp.id]))[0].id;
 const srcId = opp.source_id;
@@ -92,7 +87,6 @@ check("resolved conflict is closed", (await q(`select resolved_at from field_con
 check("stale verification is demoted, not silently trusted", (await markStale(db, new Date(Date.now() + 100 * 864e5), 90)) === 5 && (await q(`select verification_status s from opportunities where id=$1`, [opp.id]))[0].s === "needs_verification");
 check("verification history is kept", (await q(`select count(*)::int n from verification_records where entity_type='deadline' and entity_id=$1`, [dl]))[0].n >= 4);
 
-// --- Scholarships and expiry ---
 const schol = await stageRecord(db, { origin: "manual", extracted: {
   type: "scholarship", title: "Carpathian Government Scholarship", degreeLevel: "master", fieldSlug: "software-engineering",
   providerName: "Carpathian State Program", providerType: "government", countryIso2: "RO",
@@ -125,7 +119,6 @@ check("undated and deadline-less records are not expired", !expired.includes(und
 check("expiry is written to the audit log", (await q(`select count(*)::int n from audit_log where entity='opportunity' and entity_id=$1 and change->>'status'='expired'`, [String(past)]))[0].n === 1);
 check("expired record cannot be reactivated without a current deadline", await throws(() => activate(db, past, admin), "DEADLINE_PASSED"));
 
-// --- Database-level guards ---
 check("DB rejects a sponsored row without a label", await db.query(`update opportunities set sponsored=true, sponsor_label=null where id=$1`, [opp.id]).then(() => false, () => true));
 check("DB rejects a program with no university", await db.query(`insert into opportunities (type,title,country_id,field_id,degree_level,source_id,dedupe_key,provider_id) values ('program','x',1,1,'master',$1,'k',1)`, [srcId]).then(() => false, () => true));
 

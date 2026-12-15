@@ -1,3 +1,4 @@
+import { ukPct, GRADE_MARGIN } from "./grades.js";
 import type { Db } from "../db.js";
 import type { ProfileBundle } from "./profileBundle.js";
 import type { ReqRow, VStatus } from "./opportunityBundle.js";
@@ -6,18 +7,27 @@ export type Outcome = "met" | "unmet" | "unknown";
 export interface Evaluated { req: ReqRow; raw: Outcome; text: string; userValue: string; reqValue: string }
 
 const CLASS_ORDER = ["third_class", "pass", "second_class_lower", "merit", "second_class_upper", "distinction", "first_class"];
-const DEGREE_ORDER = ["bachelor", "master", "phd"];
+const DEGREE_ORDER = ["secondary", "bachelor", "master", "phd"];
 
-/** Evaluates one requirement against the profile, ignoring verification status (that's applied afterward). */
 export async function evaluateRequirement(db: Db, r: ReqRow, p: ProfileBundle, indicativeMargin: number): Promise<Evaluated> {
   const v = r.value ?? {};
   switch (r.kind) {
     case "min_gpa": {
       if (!p.gpa) return { req: r, raw: "unknown", text: "No GPA on file to compare", userValue: "—", reqValue: `${v.value}/${v.scale}` };
-      const userRatio = p.gpa.value / p.gpa.scale, reqRatio = v.value / v.scale;
-      const indicative = v.scale !== p.gpa.scale;
-      const near = indicative && Math.abs(userRatio - reqRatio) <= indicativeMargin * reqRatio;
-      const raw: Outcome = near ? "unknown" : userRatio >= reqRatio ? "met" : "unmet";
+      const same = v.scale === p.gpa.scale;
+      const uPct = same ? null : await ukPct(db, p.gpa.countryIso2, p.gpa.value, p.gpa.scale);
+      const rPct = same ? null : await ukPct(db, null, v.value, v.scale);
+      let raw: Outcome, near = false;
+      if (same) raw = p.gpa.value >= v.value ? "met" : "unmet";
+      else if (uPct != null && rPct != null) {
+        const diff = uPct - rPct;
+        near = Math.abs(diff) <= GRADE_MARGIN;
+        raw = near ? "unknown" : diff > 0 ? "met" : "unmet";
+      } else {
+        const userRatio = p.gpa.value / p.gpa.scale, reqRatio = v.value / v.scale;
+        near = Math.abs(userRatio - reqRatio) <= indicativeMargin * reqRatio;
+        raw = near ? "unknown" : userRatio >= reqRatio ? "met" : "unmet";
+      }
       return { req: r, raw, userValue: `${p.gpa.value}/${p.gpa.scale}`, reqValue: `${v.value}/${v.scale}`,
         text: near ? "Close to the minimum; the scale conversion used to compare is only indicative"
           : raw === "met" ? "Your GPA meets the published minimum" : "Your GPA is below the published minimum" };
@@ -30,14 +40,21 @@ export async function evaluateRequirement(db: Db, r: ReqRow, p: ProfileBundle, i
         text: u >= need ? "Your classification meets the requirement" : "Your classification is below the requirement" };
     }
     case "min_degree_level": {
-      if (!p.targetDegreeLevel) return { req: r, raw: "unknown", text: "Target degree level not set", userValue: "—", reqValue: v.value };
-      const u = DEGREE_ORDER.indexOf(p.targetDegreeLevel), need = DEGREE_ORDER.indexOf(v.value);
-      return { req: r, raw: u >= need ? "met" : "unmet", userValue: p.targetDegreeLevel, reqValue: v.value, text: "Degree level requirement" };
+      const need = DEGREE_ORDER.indexOf(v.value);
+      const held = p.heldLevel ? DEGREE_ORDER.indexOf(p.heldLevel) : -1;
+      const enrolled = p.enrolledLevel ? DEGREE_ORDER.indexOf(p.enrolledLevel) : -1;
+      const userValue = p.heldLevel ? `${p.heldLevel} completed` : p.enrolledLevel ? `${p.enrolledLevel} in progress` : "—";
+      if (need < 0 || (held < 0 && enrolled < 0)) return { req: r, raw: "unknown", text: "No education record to check the degree level against", userValue, reqValue: v.value };
+      if (held >= need) return { req: r, raw: "met", text: "You hold the required degree level", userValue, reqValue: v.value };
+      if (enrolled >= need) return { req: r, raw: "unknown", text: "Your degree is still in progress; this depends on your award date", userValue, reqValue: v.value };
+      return { req: r, raw: "unmet", text: "You don't yet hold the required degree level", userValue, reqValue: v.value };
     }
     case "eligible_degree_fields": {
       const list: number[] = v.fieldSlugs ? await slugsToIds(db, v.fieldSlugs) : [];
-      const hit = p.degreeFieldIds.some(f => list.includes(f)) || p.prefFields.primary.some(f => list.includes(f));
-      return { req: r, raw: list.length ? (hit ? "met" : "unmet") : "unknown", userValue: "your degree field", reqValue: "listed eligible fields",
+      if (!list.length || !p.degreeFieldIds.length) return { req: r, raw: "unknown", userValue: p.degreeFieldIds.length ? "your degree field" : "—", reqValue: "listed eligible fields",
+        text: list.length ? "No degree field on file to check against the eligible list" : "Eligible fields not specified" };
+      const hit = p.degreeFieldIds.some(f => list.includes(f));
+      return { req: r, raw: hit ? "met" : "unmet", userValue: "your degree field", reqValue: "listed eligible fields",
         text: hit ? "Your degree field is on the eligible list" : "Your degree field is not on the eligible list" };
     }
     case "eligible_nationalities": {
@@ -84,11 +101,6 @@ async function slugsToIds(db: Db, slugs: string[]): Promise<number[]> {
   return (await db.query(`select id from fields where slug = any($1::text[])`, [slugs])).rows.map((r: any) => r.id);
 }
 
-/**
- * Applies field-level verification to a raw outcome (decision-logic-v2 §3.2, steps 2-3):
- * an unmet result on unverified/expired data becomes unknown (never reject on unconfirmed data);
- * a conflicting field always becomes unknown; a met result on unverified data is flagged "unconfirmed".
- */
 export function gateByVerification(raw: Outcome, status: VStatus): { outcome: Outcome; unconfirmed: boolean } {
   if (status === "conflicting") return { outcome: "unknown", unconfirmed: false };
   if (status === "verified") return { outcome: raw, unconfirmed: false };

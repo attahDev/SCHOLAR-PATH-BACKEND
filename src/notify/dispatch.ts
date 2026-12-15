@@ -2,18 +2,10 @@ import type { Db } from "../db.js";
 import { enabledChannels } from "./preferences.js";
 import type { Sender } from "./sender.js";
 
-export const DAILY_CAP = 5;   // per user, per channel, per day -- "rate-limited per user per day" (decision-logic-v2 §5)
+export const DAILY_CAP = 5;
 
 export interface Draft { userId: string; type: "new_match" | "deadline" | "digest" | "readiness"; entityType: string | null; entityId: string | null; dayBucket: string; subject: string; body: string; payload?: object }
 
-/**
- * Queues a notification for every channel the user has enabled for this type. The unique constraint
- * on (user, channel, type, entity, day_bucket) makes this idempotent: calling it twice for the same
- * deadline threshold, the same opportunity's first alert, or the same week's digest is a no-op.
- */
-/** Entity columns are never actually NULL when written: Postgres treats NULL as distinct from NULL in a
- *  unique index, which would silently defeat the idempotency this table exists for. Empty string stands
- *  in for "no single entity" (e.g. a digest) so ON CONFLICT can actually detect a repeat. */
 const NO_ENTITY = "";
 
 export async function queue(db: Db, d: Draft): Promise<number[]> {
@@ -29,7 +21,6 @@ export async function queue(db: Db, d: Draft): Promise<number[]> {
   return ids;
 }
 
-/** Sends every queued notification for one user via the given sender, respecting the daily cap per channel. */
 export async function sendQueued(db: Db, userId: string, sender: Sender, now = new Date()): Promise<{ sent: number; skipped: number }> {
   const email = (await db.query(`select email from users where id=$1`, [userId])).rows[0]?.email;
   const queued = (await db.query(`select * from notifications where user_id=$1 and status='queued' order by created_at`, [userId])).rows;
@@ -44,7 +35,11 @@ export async function sendQueued(db: Db, userId: string, sender: Sender, now = n
       await db.query(`update notifications set status='skipped', skip_reason='daily cap reached' where id=$1`, [n.id]);
       skipped++; continue;
     }
-    await sender.send(email ?? userId, n.channel, n.payload.subject, n.payload.body);
+    try { await sender.send(email ?? userId, n.channel, n.payload.subject, n.payload.body); }
+    catch (e: any) {
+      await db.query(`update notifications set status='failed', skip_reason=$2 where id=$1`, [n.id, `send failed: ${String(e?.message ?? e).slice(0, 200)}`]);
+      skipped++; continue;
+    }
     await db.query(`update notifications set status='sent', sent_at=$2 where id=$1`, [n.id, now]);
     sentTodayByChannel[n.channel]++; sent++;
   }

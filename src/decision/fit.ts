@@ -19,19 +19,27 @@ const FUNDING_MATRIX: Record<string, Record<string, number>> = {
   no_preference: { full: 100, partial: 80, waiver: 80, stipend: 80, assistantship: 80, none: 60 },
 };
 
-export interface NetCost { gross: number | null; net: number | null }
+export interface NetCost { gross: number | null; net: number | null; netMin: number | null }
 
-/** Only VERIFIED funding is subtracted from cost, per decision-logic-v2 §3.3 (financial fit) and §2.1 rule 2. */
 export function computeNetCost(o: OpportunityBundle): NetCost {
-  if (o.tuitionEur == null) return { gross: null, net: null };
-  const gross = o.tuitionEur + (o.livingEur ?? 0);
-  const verifiedFunding = o.fundingStatus === "verified" ? (o.fundingAmountEur ?? (o.fundingType === "full" ? gross : 0)) : 0;
-  return { gross, net: Math.max(0, gross - verifiedFunding) };
+  if (o.tuitionEur == null) return { gross: null, net: null, netMin: null };
+  const mid = o.tuitionEur + (o.livingEur ?? 0);
+  const low = o.tuitionEur + (o.livingMinEur ?? o.livingEur ?? 0);
+  const verified = o.fundingStatus === "verified";
+  const off = (g: number) => (verified ? (o.fundingAmountEur ?? (o.fundingType === "full" ? g : 0)) : 0);
+  return { gross: mid, net: Math.max(0, mid - off(mid)), netMin: Math.max(0, low - off(low)) };
+}
+
+export async function fieldRelations(db: Db, p: ProfileBundle, o: OpportunityBundle): Promise<{ chosen: number; background: number }> {
+  return {
+    chosen: await bestFieldRelation(db, o.fieldId, [...p.prefFields.primary, ...p.prefFields.related]),
+    background: await bestFieldRelation(db, o.fieldId, p.degreeFieldIds),
+  };
 }
 
 export async function computeFit(db: Db, p: ProfileBundle, o: OpportunityBundle, cfg: { weights: Weights; thresholds: Thresholds }): Promise<Fit> {
-  const candidateFields = [...p.prefFields.primary, ...p.prefFields.related, ...p.degreeFieldIds];
-  const relation = await bestFieldRelation(db, o.fieldId, candidateFields);
+  const rel = await fieldRelations(db, p, o);
+  const relation = Math.max(rel.chosen, rel.background);
   const relationConfidence = p.prefFields.primary.length || p.prefFields.related.length ? "high" : p.degreeFieldIds.length ? "medium" : "low";
 
   const hasPrereq = o.requirements.some(r => r.kind === "prerequisite_subjects");
@@ -55,28 +63,33 @@ export async function computeFit(db: Db, p: ProfileBundle, o: OpportunityBundle,
   if (headroom != null) { aw += 15; asum += headroom * 15; }
   const academic = Math.round((asum / aw) * 100);
 
-  const { net } = computeNetCost(o);
-  const budget = p.maxAnnualTotalEur;
-  const financial = net == null ? null : budget == null ? 100 : net <= budget ? 100 : Math.max(0, Math.round(100 - ((net - budget) / Math.max(budget, 1000)) * 100));
+  const { net, netMin } = computeNetCost(o);
+  const budget = p.maxAnnualTotalEur ?? p.availableFundsEur;
+  const range = net != null && netMin != null && netMin < net;
+  const over = (v: number) => (v - (budget ?? 0)) / Math.max(budget ?? 0, 1000) * 100;
+  const financial = net == null || netMin == null || budget == null ? null
+    : net <= budget ? 100
+    : range && netMin <= budget ? 62
+    : Math.max(0, Math.round((range ? 49 : 74) - over(range ? netMin : net)));
 
   const fundingScore = FUNDING_MATRIX[p.fundingPref]?.[o.fundingType] ?? FUNDING_MATRIX.no_preference[o.fundingType];
 
-  const langReq = o.requirements.find(r => r.kind === "ielts_min" || r.kind === "toefl_min");
-  let language = 100, langConfidence: "high" | "medium" | "low" = "high";
-  if (langReq) {
-    const type = langReq.kind === "ielts_min" ? "ielts" : "toefl";
+  const langReqs = o.requirements.filter(r => r.kind === "ielts_min" || r.kind === "toefl_min");
+  let language: number | null = null, langConfidence: "high" | "medium" | "low" = "low";
+  for (const r of langReqs) {
+    const type = r.kind === "ielts_min" ? "ielts" : "toefl";
     const t = p.languageTests.find(x => x.type === type && x.overall != null);
-    if (t) { language = t.overall! >= langReq.value.overall ? 100 : 20; langConfidence = "high"; }
-    else if (p.englishMedium) { language = 85; langConfidence = "medium"; }
-    else { language = 40; langConfidence = "low"; }
+    const [sc, cf] = t ? [t.overall! >= r.value.overall ? 100 : 20, "high" as const] : p.englishMedium ? [85, "medium" as const] : [40, "low" as const];
+    if (language == null || sc > language) { language = sc; langConfidence = cf; }
   }
 
   const excluded = p.prefCountries.excluded.includes(o.countryId);
-  const geographic = excluded ? 0 : p.anywhere ? 100 : p.prefCountries.preferred.includes(o.countryId) ? 100 : p.prefCountries.acceptable.includes(o.countryId) ? 70 : (p.prefCountries.preferred.length || p.prefCountries.acceptable.length) ? 40 : 100;
+  const hasPref = p.prefCountries.preferred.length > 0 || p.prefCountries.acceptable.length > 0;
+  const geographic = excluded ? 0 : p.anywhere ? 100 : p.prefCountries.preferred.includes(o.countryId) ? 100 : p.prefCountries.acceptable.includes(o.countryId) ? 70 : hasPref ? 40 : null;
 
   return {
     Academic: { score: academic, band: band(academic, cfg.thresholds), confidence: relationConfidence },
-    Financial: { score: financial, band: band(financial, cfg.thresholds), confidence: net == null ? "low" : o.fundingStatus === "verified" || o.fundingType === "none" ? "high" : "medium" },
+    Financial: { score: financial, band: band(financial, cfg.thresholds), confidence: net == null || !o.livingKnown ? "low" : o.fundingStatus === "verified" || o.fundingType === "none" ? "high" : "medium" },
     Funding: { score: fundingScore, band: band(fundingScore, cfg.thresholds), confidence: o.fundingStatus === "verified" ? "high" : "medium" },
     Language: { score: language, band: band(language, cfg.thresholds), confidence: langConfidence },
     Geographic: { score: geographic, band: band(geographic, cfg.thresholds), confidence: "high" },

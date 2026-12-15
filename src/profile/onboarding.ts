@@ -1,13 +1,9 @@
 import type { Db } from "../db.js";
 import { assertOwner, touchProfile, ProfileError } from "./common.js";
 
-/**
- * Ordered onboarding sections. Fields listed per step are what that step collects;
- * the UI should never show all of them on one screen (per the MVP requirement).
- */
 export const STEPS = [
   { id: 0, key: "personal", fields: ["fullName", "citizenshipCountryId", "residenceCountryId", "city", "whatsappNumber"] },
-  { id: 1, key: "status", fields: ["academicStatus"] },          // drives which later fields are asked
+  { id: 1, key: "status", fields: ["academicStatus"] },
   { id: 2, key: "education", fields: ["educationRecords"] },
   { id: 3, key: "gpa", fields: ["gpaRecords"] },
   { id: 4, key: "target_fields", fields: ["primaryFields", "relatedFields"] },
@@ -21,7 +17,6 @@ export const STEPS = [
 export const STATUSES = ["high_school", "undergraduate", "final_year_undergraduate", "recent_graduate", "graduate",
   "masters_student", "phd_student", "working_professional", "researcher", "other"] as const;
 
-/** A status that has not yet graduated should not be asked for a graduation date it doesn't have. */
 export function fieldsToSkipForStatus(status: string): string[] {
   return ["undergraduate", "final_year_undergraduate", "high_school"].includes(status) ? ["endYear"] : [];
 }

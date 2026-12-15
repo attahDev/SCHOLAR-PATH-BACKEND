@@ -1,4 +1,3 @@
--- Student profile: education, GPA, language, research, documents, preferences.
 create table education_records (
   id serial primary key,
   user_id uuid not null references users(id) on delete cascade,
@@ -16,7 +15,6 @@ create table education_records (
 );
 create index education_user_idx on education_records(user_id);
 
--- Append-only: editing a GPA inserts a new row rather than overwriting history.
 create table gpa_records (
   id serial primary key,
   education_id int not null references education_records(id) on delete cascade,
@@ -48,7 +46,7 @@ create table courses (
   credits numeric(5,2) not null check (credits > 0),
   grade text not null,
   grade_point numeric(4,2) not null check (grade_point >= 0),
-  subject_id int references subject_taxonomy(id),   -- maps the course to the taxonomy for prerequisite coverage
+  subject_id int references subject_taxonomy(id),
   semester text,
   session text
 );
@@ -69,7 +67,7 @@ create index language_tests_user_idx on language_tests(user_id);
 create table english_medium_claims (
   education_id int primary key references education_records(id) on delete cascade,
   claimed boolean not null default false,
-  evidence_document_id int    -- fk added after documents table exists
+  evidence_document_id int
 );
 
 create table research_profile (
