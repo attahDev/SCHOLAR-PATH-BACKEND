@@ -39,10 +39,17 @@ export function presign(o: Sig): string {
 }
 
 export class S3Store implements Store {
-  constructor(private host: string, private bucket: string, private id: string, private secret: string, private region = "auto") {}
+  private host: string;
+  private base: string;
+  constructor(endpoint: string, private bucket: string, private id: string, private secret: string, private region = "auto") {
+    const clean = endpoint.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+    const cut = clean.indexOf("/");
+    this.host = cut < 0 ? clean : clean.slice(0, cut);
+    this.base = cut < 0 ? "" : clean.slice(cut);
+  }
 
   private url(method: string, key: string, ttl: number, headers?: Record<string, string>) {
-    return presign({ method, host: this.host, path: `/${this.bucket}/${key}`, region: this.region, id: this.id, secret: this.secret, now: new Date(), ttl, headers });
+    return presign({ method, host: this.host, path: `${this.base}/${this.bucket}/${key}`, region: this.region, id: this.id, secret: this.secret, now: new Date(), ttl, headers });
   }
 
   putUrl(key: string, type: string, size: number) {
