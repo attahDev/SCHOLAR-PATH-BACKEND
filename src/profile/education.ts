@@ -31,3 +31,14 @@ export async function listEducation(db: Db, userId: string) {
      from education_records er left join countries c on c.id = er.institution_country_id left join fields f on f.id = er.field_id
      where er.user_id = $1 order by er.start_year nulls last`, [userId])).rows;
 }
+
+export async function updateEducation(db: Db, userId: string, id: number, e: EducationInput): Promise<void> {
+  await assertOwner(db, userId);
+  if (!LEVELS.includes(e.degreeLevel)) throw new ProfileError("INVALID", `Unknown degreeLevel ${e.degreeLevel}`);
+  const country = e.institutionCountryIso2 ? (await db.query(`select id from countries where iso2=$1`, [e.institutionCountryIso2])).rows[0]?.id ?? null : null;
+  const field = e.fieldSlug ? (await db.query(`select id from fields where slug=$1`, [e.fieldSlug])).rows[0]?.id ?? null : null;
+  await db.query(
+    `update education_records set institution_name=$3, institution_country_id=$4, degree_level=$5, degree_title=$6, field_id=$7, end_year=$8 where id=$1 and user_id=$2`,
+    [id, userId, e.institutionName, country, e.degreeLevel, e.degreeTitle ?? null, field, e.endYear ?? null]);
+  await touchProfile(db, userId);
+}

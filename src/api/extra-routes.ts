@@ -4,7 +4,7 @@ import type { Db } from "../db.js";
 import { computeDecision } from "../decision/engine.js";
 import { profileCompleteness } from "../profile/completeness.js";
 import { setPersonal, setStatus, advanceStep, isOnboardingComplete } from "../profile/onboarding.js";
-import { addEducation, listEducation } from "../profile/education.js";
+import { addEducation, listEducation, updateEducation } from "../profile/education.js";
 import { saveCourses, recordGpa, gpaHistory, convertGpa, calculateGpa } from "../profile/gpa.js";
 import { addLanguageTest, setEnglishMedium, currentTests } from "../profile/language.js";
 import { setPreferences, setFieldPreferences, setLocationPreferences } from "../profile/preferences.js";
@@ -63,6 +63,10 @@ export const extraRoutes = (docs: boolean): Route[] => [
   route("PUT", "/profile/locations", async (db, u, req) => { const b = await body(req); await setLocationPreferences(db, u, b.countries ?? [], b.role); return ok(200, { updated: true }); }),
   route("GET", "/profile/education", async (db, u) => ok(200, { education: await listEducation(db, u) })),
   route("POST", "/profile/education", async (db, u, req) => ok(201, { educationId: await addEducation(db, u, await body(req)) })),
+  route("PUT", "/profile/education/:id", async (db, u, req, p) => {
+    const id = asInt(p.id); await ownsEducation(db, u, id);
+    await updateEducation(db, u, id, await body(req)); return ok(200, { updated: true });
+  }),
   route("POST", "/profile/education/:id/courses", async (db, u, req, p) => {
     const id = asInt(p.id); await ownsEducation(db, u, id);
     return ok(201, await saveCourses(db, u, id, (await body(req)).courses ?? []));

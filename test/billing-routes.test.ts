@@ -54,6 +54,9 @@ check("GET /profile returns the profile", (await call("GET", "/profile")).body?.
 const edu = await call("POST", "/profile/education", { body: { institutionName: "UNN", institutionCountryIso2: "NG", degreeLevel: "bachelor", fieldSlug: "computer-science" } });
 check("POST /profile/education creates a record", edu.status === 201);
 check("user B cannot add GPA to A's education record", (await call("POST", `/profile/education/${edu.body.educationId}/gpa`, { token: sb.token, body: { value: 3.2, scale: 5 } })).status === 404);
+const upd = await call("PUT", `/profile/education/${edu.body.educationId}`, { body: { institutionName: "UNN Nsukka", institutionCountryIso2: "NG", degreeLevel: "master" } });
+check("PUT /profile/education updates in place", upd.status === 200 && (await call("GET", "/profile/education")).body.education.length === 1 && (await call("GET", "/profile/education")).body.education[0].institution_name === "UNN Nsukka");
+check("user B cannot update A's education record", (await call("PUT", `/profile/education/${edu.body.educationId}`, { token: sb.token, body: { institutionName: "X", degreeLevel: "bachelor" } })).status === 404);
 check("GET /opportunities lists active ones", (await call("GET", "/opportunities?q=Billing")).body.results.length === 1);
 const detail = await call("GET", `/opportunities/${pub.opportunityId}`);
 check("GET /opportunities/:id returns a decision with eligibility", detail.status === 200 && !!detail.body.decision?.eligibility, JSON.stringify(detail.body).slice(0, 200));
