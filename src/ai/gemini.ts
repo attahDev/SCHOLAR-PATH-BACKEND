@@ -13,12 +13,14 @@ export class Gemini implements Llm {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: sys }] },
         contents: [{ role: "user", parts: [{ text }] }],
-        generationConfig: { maxOutputTokens: 2048, ...(json ? { responseMimeType: "application/json" } : {}) },
+        generationConfig: { maxOutputTokens: 8192, ...(json ? { responseMimeType: "application/json" } : {}) },
       }),
     });
     if (!res.ok) throw new AiError("PROVIDER_ERROR", `Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const d: any = await res.json();
     const parts: any[] = d.candidates?.[0]?.content?.parts ?? [];
+    const why = d.candidates?.[0]?.finishReason;
+    if (why && why !== "STOP") console.warn(`Gemini finish reason: ${why}`);
     const out = parts.filter(p => !p.thought).map(p => p.text ?? "").join("").trim();
     if (!out) throw new AiError("PROVIDER_ERROR", "Empty response from Gemini");
     return out;
