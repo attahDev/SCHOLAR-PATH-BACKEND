@@ -29,7 +29,7 @@ async function ownsGpaRecord(db: Db, u: string, id: number) {
 
 export const extraPublicRoutes: Route[] = [
   route("GET", "/reference", async (db) => ok(200, {
-    countries: (await db.query(`select id, iso2, name, launch_origin, launch_destination from countries order by name`)).rows,
+    countries: (await db.query(`select c.id, c.iso2, c.name, c.launch_origin, c.launch_destination, r.code as region, r.name as region_name from countries c join regions r on r.id = c.region_id order by c.name`)).rows,
     fields: (await db.query(`select id, slug, name, parent_id, level from fields order by level, name`)).rows,
     gradingSystems: (await db.query(`select id, code, name, scale_type, scale_min, scale_max from grading_systems order by name`)).rows,
   })),
