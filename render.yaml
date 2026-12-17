@@ -8,7 +8,9 @@ services:
     healthCheckPath: /health
     envVars:
       - key: INVITE_ONLY
-        value: "true"
+        value: "false"
+      - key: BETA_MAX
+        value: "50"
       - key: BETA_PREMIUM_FREE
         value: "true"
       - key: RUN_JOBS

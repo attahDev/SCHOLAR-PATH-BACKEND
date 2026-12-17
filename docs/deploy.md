@@ -82,7 +82,8 @@ DATABASE_URL='your-neon-string' npx tsx scripts/create-admin.ts you@yourdomain.c
 | `APP_URL` | Required | The same website address. It is used in invite and password reset links, and the API refuses to start in invite-only mode without it. |
 | `BREVO_API_KEY` | Required | From Step 2. |
 | `EMAIL_FROM` | Required | From Step 2. |
-| `INVITE_ONLY` | Preset to `true` | Only people with an invite can register. Set to `false` to open sign-up. |
+| `INVITE_ONLY` | Preset to `false` | Set to `true` so only people with an invite can register. While `false`, anyone with the link can sign up until `BETA_MAX` accounts exist. |
+| `BETA_MAX` | Preset to `50` | Most accounts the beta allows. Raise it to let in the next group, or set it to `0` to close sign-up. |
 | `BETA_PREMIUM_FREE` | Preset to `true` | Every user gets Premium limits for free while billing is off. |
 | `RUN_JOBS` | Preset to `true` | Runs matching, alerts and the nightly digest inside this service. Leave it on, or matches never update. |
 | `GEMINI_API_KEY` | Optional | Turns on the AI features. Without it they are hidden. All AI in the product is Gemini. |
