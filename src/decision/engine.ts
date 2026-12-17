@@ -1,4 +1,5 @@
 import type { Db } from "../db.js";
+import { queueOpportunity } from "../jobs.js";
 import { loadProfileBundle, type ProfileBundle } from "./profileBundle.js";
 import { loadOpportunityBundle, type OpportunityBundle } from "./opportunityBundle.js";
 import { evaluateRequirement, gateByVerification, type Outcome } from "./requirements.js";
@@ -128,6 +129,26 @@ export async function recomputeUser(db: Db, userId: string, now = new Date()): P
   const opps = (await db.query(`select id from opportunities where status='active'`)).rows;
   for (const o of opps) await saveDecision(db, await computeDecision(db, userId, o.id, now));
   return opps.length;
+}
+
+export async function recomputeOpportunity(db: Db, opportunityId: number, now = new Date()): Promise<string[]> {
+  const live = await db.query(`select 1 from opportunities where id=$1 and status='active'`, [opportunityId]);
+  if (!live.rows.length) return [];
+  const users = (await db.query(
+    `select u.id from users u join user_profiles p on p.user_id = u.id where u.role='student' and u.deleted_at is null`)).rows;
+  for (const u of users) await saveDecision(db, await computeDecision(db, u.id, opportunityId, now));
+  return users.map((u: any) => u.id);
+}
+
+export async function catchUp(db: Db): Promise<number> {
+  const rows = (await db.query(
+    `select o.id from opportunities o
+      where o.status='active' and exists (
+        select 1 from users u join user_profiles p on p.user_id = u.id
+         where u.role='student' and u.deleted_at is null
+           and not exists (select 1 from decision_results d where d.user_id = u.id and d.opportunity_id = o.id))`)).rows;
+  for (const o of rows) await queueOpportunity(db, o.id);
+  return rows.length;
 }
 
 export async function dashboardFor(db: Db, userId: string, limit = 20) {

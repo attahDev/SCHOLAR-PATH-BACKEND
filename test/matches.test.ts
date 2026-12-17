@@ -1,0 +1,43 @@
+import { PGlite } from "@electric-sql/pglite";
+import { fileURLToPath } from "node:url";
+import { migrate } from "../src/migrate.js";
+import { stageRecord, publishStaged } from "../src/catalog/staging.js";
+import { activate } from "../src/catalog/lifecycle.js";
+import { setPersonal } from "../src/profile/onboarding.js";
+import { register } from "../src/auth/service.js";
+import { dashboardFor, catchUp } from "../src/decision/engine.js";
+import { processOne } from "../src/runner.js";
+
+let failures = 0, total = 0;
+const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) failures++; console.log((ok ? "pass " : "FAIL ") + name + (ok ? "" : "  " + detail)); };
+const db = new PGlite() as any;
+await migrate(db, fileURLToPath(new URL("../db/migrations", import.meta.url)));
+const q = async (sql: string, p: any[] = []) => (await db.query(sql, p)).rows as any[];
+const drain = async () => { while (await processOne(db, "decision")); while (await processOne(db, "notify")); };
+
+const admin = (await q(`insert into users (email, role) values ('admin@example.com','admin') returning id`))[0].id as string;
+const { userId } = await register(db, "stu@example.com", "correct-horse-1");
+await setPersonal(db, userId, { fullName: "Ada", citizenshipCountryId: (await q(`select id from countries where iso2='NG'`))[0].id });
+await drain();
+check("no matches before anything is live", (await dashboardFor(db, userId)).length === 0);
+
+const staged = await stageRecord(db, { origin: "manual", extracted: {
+  type: "program", title: "MSc Late Arrival", degreeLevel: "master", fieldSlug: "data-science",
+  university: { name: "Late University", countryIso2: "DE" }, source: { url: "https://late.example.edu/msc", type: "university" },
+  program: { durationMonths: 24, tuitionAmount: 2000, tuitionCurrency: "EUR", tuitionPeriod: "year" },
+  requirements: [], deadlines: [{ type: "admission", closesOn: "2027-06-01" }] } });
+const pub = await publishStaged(db, staged.id, admin);
+await activate(db, pub.opportunityId, admin);
+await drain();
+check("a new listing reaches an existing student", (await dashboardFor(db, userId)).length === 1);
+
+await db.query(`delete from decision_results`);
+check("catch up finds listings with no decision", await catchUp(db) === 1);
+await catchUp(db);
+check("catch up does not queue twice", (await q(`select 1 from jobs where type='recompute_opportunity' and status='queued'`)).length === 1);
+await drain();
+check("catch up fills the gap", (await dashboardFor(db, userId)).length === 1);
+check("nothing left to catch up", await catchUp(db) === 0);
+
+console.log(`${total - failures}/${total} passed`);
+if (failures) process.exit(1);

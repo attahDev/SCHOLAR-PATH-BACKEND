@@ -25,3 +25,8 @@ export async function fail(db: Db, id: number, error: string) {
        run_at = now() + (power(2, attempts) * interval '1 minute')
      where id = $1`, [id, error]);
 }
+
+export async function queueOpportunity(db: Db, opportunityId: number): Promise<void> {
+  const queued = await db.query(`select 1 from jobs where queue='decision' and type='recompute_opportunity' and status='queued' and payload->>'opportunityId'=$1 limit 1`, [String(opportunityId)]);
+  if (!queued.rows.length) await enqueue(db, "decision", "recompute_opportunity", { opportunityId });
+}

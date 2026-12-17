@@ -1,6 +1,6 @@
 import type { Db } from "./db.js";
 import { claim, complete, fail, type Queue } from "./jobs.js";
-import { recomputeUser } from "./decision/engine.js";
+import { recomputeUser, recomputeOpportunity, catchUp } from "./decision/engine.js";
 import { onDecisionsUpdated, runNightly } from "./notify/worker.js";
 import { newMatchAlerts, searchAlerts } from "./notify/triggers.js";
 import type { Sender } from "./notify/sender.js";
@@ -14,6 +14,8 @@ export async function processOne(db: Db, queue: Queue): Promise<boolean> {
     if (queue === "decision" && job.type === "recompute_user") {
       await recomputeUser(db, job.payload.userId);
       await onDecisionsUpdated(db, job.payload.userId);
+    } else if (queue === "decision" && job.type === "recompute_opportunity") {
+      for (const userId of await recomputeOpportunity(db, job.payload.opportunityId)) await onDecisionsUpdated(db, userId);
     } else if (queue === "notify" && job.type === "new_match_alerts") {
       await newMatchAlerts(db, job.payload.userId);
       await searchAlerts(db, job.payload.userId);
@@ -27,6 +29,7 @@ export async function processOne(db: Db, queue: Queue): Promise<boolean> {
 }
 
 export async function pollLoop(db: Db, ms = 2000): Promise<never> {
+  await catchUp(db).catch(e => console.error("Catch up failed:", e?.message));
   for (;;) {
     let did = false;
     for (const q of QUEUES) if (await processOne(db, q).catch(() => false)) did = true;

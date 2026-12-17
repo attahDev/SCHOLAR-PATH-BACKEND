@@ -1,4 +1,5 @@
 import type { Db } from "../db.js";
+import { queueOpportunity } from "../jobs.js";
 import { assertAdmin, audit, CatalogError } from "./common.js";
 
 export async function activate(db: Db, oppId: number, adminId: string): Promise<void> {
@@ -13,6 +14,7 @@ export async function activate(db: Db, oppId: number, adminId: string): Promise<
   }
   await db.query(`update opportunities set status = 'active', updated_at = now() where id = $1`, [oppId]);
   await audit(db, adminId, "opportunity", oppId, { status: "active" });
+  await queueOpportunity(db, oppId);
 }
 
 export async function archive(db: Db, oppId: number, adminId: string, reason: string): Promise<void> {

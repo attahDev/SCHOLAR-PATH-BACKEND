@@ -1,4 +1,5 @@
 import type { Db } from "../db.js";
+import { queueOpportunity } from "../jobs.js";
 import { assertAdmin, audit, CatalogError } from "./common.js";
 
 export type VStatus = "verified" | "needs_verification" | "expired" | "conflicting";
@@ -38,6 +39,7 @@ export async function refreshStatus(db: Db, oppId: number): Promise<VStatus> {
   const verifiedAt = status === "verified"
     ? new Date(Math.max(...crit.map(([t, id, f]) => new Date((map.get(`${t}:${id}:${f}`) as any).checked_at).getTime()))).toISOString() : null;
   await db.query(`update opportunities set verification_status = $2, verified_at = $3, updated_at = now() where id = $1`, [oppId, status, verifiedAt]);
+  if ((await db.query(`select 1 from opportunities where id = $1 and status = 'active'`, [oppId])).rows.length) await queueOpportunity(db, oppId);
   return status;
 }
 

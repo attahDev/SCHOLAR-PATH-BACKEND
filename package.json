@@ -6,7 +6,7 @@
   "scripts": {
     "migrate": "tsx src/cli-migrate.ts",
     "dev": "ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:5173} tsx src/dev.ts",
-    "test": "tsx test/foundations.test.ts && tsx test/catalog.test.ts && tsx test/profile.test.ts && tsx test/decision.test.ts && tsx test/apps.test.ts && tsx test/api.test.ts && tsx test/notify.test.ts && tsx test/auth.test.ts && tsx test/billing-routes.test.ts && tsx test/frontend-flow.test.ts && tsx test/reset.test.ts && tsx test/events.test.ts && tsx test/advisor.test.ts && tsx test/files.test.ts && tsx test/searches.test.ts && tsx test/review.test.ts && tsx test/labelled.test.ts && tsx test/bulk.test.ts && tsx test/beta.test.ts && tsx test/brevo.test.ts"
+    "test": "tsx test/foundations.test.ts && tsx test/catalog.test.ts && tsx test/profile.test.ts && tsx test/decision.test.ts && tsx test/apps.test.ts && tsx test/api.test.ts && tsx test/notify.test.ts && tsx test/auth.test.ts && tsx test/billing-routes.test.ts && tsx test/frontend-flow.test.ts && tsx test/reset.test.ts && tsx test/events.test.ts && tsx test/advisor.test.ts && tsx test/files.test.ts && tsx test/searches.test.ts && tsx test/review.test.ts && tsx test/labelled.test.ts && tsx test/bulk.test.ts && tsx test/beta.test.ts && tsx test/brevo.test.ts && tsx test/matches.test.ts"
   },
   "dependencies": {
     "pg": "^8.11.0",
