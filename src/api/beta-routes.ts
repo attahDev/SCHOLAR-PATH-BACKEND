@@ -4,7 +4,7 @@ import type { Store } from "../storage/s3.js";
 import { limiter, clientIp } from "./limit.js";
 import { betaOn } from "../entitlements.js";
 import { BetaError } from "../beta/errors.js";
-import { joinWaitlist, listWaitlist, inviteBatch, removeEntry, inviteInfo } from "../beta/waitlist.js";
+import { joinWaitlist, listWaitlist, inviteBatch, removeEntry, inviteInfo, spots } from "../beta/waitlist.js";
 import { sendFeedback, listFeedback, setFeedbackStatus } from "../beta/feedback.js";
 import { exportData, deleteAccount } from "../beta/account.js";
 
@@ -13,7 +13,7 @@ export interface BetaDeps { mail: Sender; store: Store | null; noLimit: boolean;
 export const betaPublic = (d: BetaDeps): Route[] => {
   const wl = limiter(5, 3600e3);
   return [
-    route("GET", "/features", async (db) => ok(200, { ...d.features(), beta: await betaOn(db) })),
+    route("GET", "/features", async (db) => ok(200, { ...d.features(), beta: await betaOn(db), spots: await spots(db) })),
     route("POST", "/waitlist", async (db, _u, req) => {
       if (!d.noLimit && !wl(clientIp(req))) throw new BetaError("RATE_LIMITED", "Too many sign-ups from this connection. Try again later.");
       await joinWaitlist(db, d.mail, await body(req));

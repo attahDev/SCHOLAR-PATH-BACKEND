@@ -29,7 +29,7 @@ import { adminRoutes } from "./admin-routes.js";
 import { betaPublic, betaAuthed } from "./beta-routes.js";
 import { limiter, clientIp } from "./limit.js";
 import { BetaError } from "../beta/errors.js";
-import { inviteInfo, claimInvite } from "../beta/waitlist.js";
+import { inviteInfo, claimInvite, spots } from "../beta/waitlist.js";
 import { TERMS_VERSION } from "../beta/terms.js";
 import { StorageError, type Store } from "../storage/s3.js";
 
@@ -108,6 +108,7 @@ export function createApiServer(db: Db, deps: Deps = {}) {
       if (b.consent !== true) throw new AuthError("CONSENT_REQUIRED", "Please accept the Terms and Privacy Notice to continue");
       const token = typeof b.invite === "string" && b.invite ? b.invite : null;
       if (!token && deps.inviteOnly) throw new BetaError("INVITE_REQUIRED", "ScholarPath is invite-only right now. Join the waitlist and we'll email you an invite.");
+      if (!token && (await spots(d)).left <= 0) throw new BetaError("BETA_FULL", "The beta is full right now. Join the waitlist and we'll email you when more places open.");
       if (token) {
         const info = await inviteInfo(d, token);
         if (info.email.toLowerCase() !== String(b.email ?? "").trim().toLowerCase()) throw new BetaError("INVITE_EMAIL", "This invite was sent to a different email address");

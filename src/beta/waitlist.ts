@@ -7,7 +7,7 @@ import { BetaError } from "./errors.js";
 const MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DAY = 864e5;
 export const INVITE_DAYS = 14;
-const cap = () => Math.max(Number(process.env.BETA_MAX) || 50, 0);
+export const cap = () => Math.max(Number(process.env.BETA_MAX) || 50, 0);
 const clean = (v: any, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
 
 export async function joinWaitlist(db: Db, mail: Sender, b: any): Promise<void> {
@@ -79,4 +79,10 @@ export async function inviteInfo(db: Db, token: string): Promise<{ email: string
 
 export async function claimInvite(db: Db, token: string, userId: string): Promise<void> {
   await db.query(`update waitlist set status='joined', joined_user_id=$2, invite_token_hash=null where invite_token_hash=$1 and status='invited'`, [hashToken(token), userId]);
+}
+
+export async function spots(db: Db) {
+  const n = (await db.query(`select count(*)::int n from users where deleted_at is null and role <> 'admin'`)).rows[0].n;
+  const max = cap();
+  return { max, left: Math.max(max - n, 0) };
 }
