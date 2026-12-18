@@ -36,7 +36,7 @@ Never guess.`;
 
 export async function labelSchools(llm: Llm, country: string, names: string[]): Promise<Map<number, { state: string | null; tier: number | null }>> {
   const out = new Map<number, { state: string | null; tier: number | null }>();
-  for (let from = 0; from < names.length && from < 720; from += 120) {
+  for (let from = 0; from < names.length && from < 360; from += 120) {
     const chunk = names.slice(from, from + 120);
     try {
       const raw = await llm.gen(LABEL, `Country: ${country}\n${chunk.map((n, i) => `${i}. ${n}`).join("\n")}`, true, 8192);
@@ -132,37 +132,75 @@ export async function autoPublish(db: Db, o: { min?: number } = {}): Promise<{ p
 }
 
 const SEED_FLAG = "auto_seed_version";
+const PROG = "auto_seed_progress";
+
+interface Prog { version: number; done: string[]; total: number; startedAt: number; completedAt: number | null }
+
+const flag = async (db: Db, key: string) => (await db.query(`select value from app_flags where key = $1`, [key])).rows[0]?.value ?? null;
+const setFlag = (db: Db, key: string, v: unknown) => db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [key, JSON.stringify(v)]);
 
 export async function markSeeded(db: Db): Promise<void> {
-  await db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [SEED_FLAG, JSON.stringify(autoConfig.seedVersion)]);
-}
-
-export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean } = {}) {
-  let seeded = 0;
-  if (o.seed) {
-    try { seeded = await seedFromList(db, { llm }); await markSeeded(db); }
-    catch (e: any) { console.error("Seeding sources failed:", e?.message); }
-  }
-  const lane = (n: number, l: "discover" | "read") => queueDue(db, new Date(), n, l).catch(e => { console.error("Queueing pages failed:", e?.message); return 0; });
-  const discovered = await lane(autoConfig.discoveryPerHour, "discover");
-  const queued = llm ? await lane(autoConfig.programmesPerHour, "read") : 0;
-  const pub = process.env.AUTO_PUBLISH === "false" ? { published: 0, skipped: 0, waiting: 0 } : await autoPublish(db);
-  return { seeded, discovered, queued, ...pub };
+  await setFlag(db, SEED_FLAG, autoConfig.seedVersion);
+  await setFlag(db, PROG, { version: autoConfig.seedVersion, done: [], total: 0, startedAt: Date.now(), completedAt: Date.now() } satisfies Prog);
 }
 
 export async function seedDue(db: Db, now = new Date()): Promise<boolean> {
-  const done = (await db.query(`select value from app_flags where key = $1`, [SEED_FLAG])).rows[0]?.value;
-  if (String(done) !== String(autoConfig.seedVersion)) return true;
-  const last = (await db.query(`select max(created_at) t from watch_pages where path_filter = $1`, [FILTER])).rows[0]?.t;
-  return !last || now.getTime() - new Date(last).getTime() >= autoConfig.schoolsEveryDays * 864e5;
+  const p: Prog | null = await flag(db, PROG);
+  if (!p || p.version !== autoConfig.seedVersion || !p.completedAt) return true;
+  return now.getTime() - p.completedAt >= autoConfig.schoolsEveryDays * 864e5;
+}
+
+export async function seedSlice(db: Db, llm: Llm | null, o: { budgetMs?: number; group?: number; get?: () => Promise<any[]>; countries?: string[] } = {}) {
+  let p: Prog | null = await flag(db, PROG);
+  if (!p || p.version !== autoConfig.seedVersion || (p.completedAt && await seedDue(db))) p = { version: autoConfig.seedVersion, done: [], total: 0, startedAt: Date.now(), completedAt: null };
+  if (p.completedAt) return { added: 0, done: p.done.length, total: p.total, finished: true };
+  const all = o.countries ?? await targetCountries(db);
+  p.total = all.length;
+  const list: any[] = await (o.get ?? (() => getJson(LIST)))();
+  const get = async () => list;
+  const end = Date.now() + (o.budgetMs ?? 180000);
+  const group = o.group ?? 4;
+  let added = 0;
+  for (let first = true; ; first = false) {
+    const have = new Set(p.done);
+    const next = all.filter(c => !have.has(c)).slice(0, group);
+    if (!next.length || (!first && Date.now() >= end)) break;
+    const res = await Promise.all(next.map(iso => seedFromList(db, { get, countries: [iso], llm }).catch(e => { console.error(`Seeding ${iso} failed:`, e?.message); return 0; })));
+    added += res.reduce((a, b) => a + b, 0);
+    p.done.push(...next);
+    await setFlag(db, PROG, p);
+  }
+  const finished = all.every(c => p!.done.includes(c));
+  if (finished) { p.completedAt = Date.now(); await setFlag(db, PROG, p); await setFlag(db, SEED_FLAG, autoConfig.seedVersion); }
+  return { added, done: p.done.length, total: p.total, finished };
+}
+
+export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean; minutes?: number; budgetMs?: number } = {}) {
+  let seeded = 0, seedDone = 0, seedTotal = 0;
+  if (o.seed) {
+    try { const r = await seedSlice(db, llm, { budgetMs: o.budgetMs }); seeded = r.added; seedDone = r.done; seedTotal = r.total; }
+    catch (e: any) { console.error("Seeding sources failed:", e?.message); }
+  }
+  const share = (n: number) => Math.max(1, Math.ceil(n * (o.minutes ?? 60) / 60));
+  const lane = (n: number, l: "discover" | "read") => queueDue(db, new Date(), share(n), l).catch(e => { console.error("Queueing pages failed:", e?.message); return 0; });
+  const discovered = await lane(autoConfig.discoveryPerHour, "discover");
+  const queued = llm ? await lane(autoConfig.programmesPerHour, "read") : 0;
+  const pub = process.env.AUTO_PUBLISH === "false" ? { published: 0, skipped: 0, waiting: 0 } : await autoPublish(db);
+  return { seeded, seedDone, seedTotal, discovered, queued, ...pub };
 }
 
 export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
   for (;;) {
     let note: object;
-    try { const result = await autoRound(db, llm, { seed: await seedDue(db) }); console.log("Auto round:", result); note = { result }; }
-    catch (e: any) { console.error("Auto round failed:", e?.message); note = { error: String(e?.message ?? e).slice(0, 300) }; }
+    let wait = 36e5;
+    try {
+      const seed = await seedDue(db);
+      const result = await autoRound(db, llm, { seed, minutes: seed ? 5 : 60 });
+      console.log("Auto round:", result);
+      note = { result };
+      if (seed && await seedDue(db)) wait = 3e5;
+    } catch (e: any) { console.error("Auto round failed:", e?.message); note = { error: String(e?.message ?? e).slice(0, 300) }; }
     await db.query(`insert into app_flags (key, value) values ('auto_last_round', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ at: new Date().toISOString(), ai: !!llm, ...note })]).catch(() => {});
-    await new Promise(r => setTimeout(r, 36e5));
+    await new Promise(r => setTimeout(r, wait));
   }
 }
