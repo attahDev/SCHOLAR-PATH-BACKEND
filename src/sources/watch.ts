@@ -6,6 +6,7 @@ import { refreshStatus } from "../catalog/verification.js";
 import { assertAdmin, audit, CatalogError } from "../catalog/common.js";
 import { FetchError, politeGet, htmlToText, pageLinks, sitemapLinks, hashText, pageLogo, type Page } from "./fetch.js";
 import { extractRecord } from "./extract.js";
+import { autoConfig } from "./config.js";
 
 export interface Deps { llm: Llm | null; get?: (url: string) => Promise<Page>; now?: Date }
 export interface NewPage { url: string; kind?: string; school?: string; countryIso2?: string; sourceType?: string; pathFilter?: string }
@@ -36,14 +37,20 @@ export async function addPages(db: Db, adminId: string, pages: NewPage[]): Promi
   return out;
 }
 
-export async function queueDue(db: Db, now = new Date(), limit = Number(process.env.WATCH_PER_NIGHT ?? 100)): Promise<number> {
-  const days = Number(process.env.PAGES_EVERY_DAYS ?? 14);
+export async function queueDue(db: Db, now = new Date(), limit = 100, lane: "all" | "discover" | "read" = "all"): Promise<number> {
+  const days = autoConfig.pagesEveryDays;
   const rows = (await db.query(
-    `select w.id from watch_pages w
-      where w.status = 'active'
-        and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - make_interval(days => $3::int))
-        and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
-      order by w.last_checked_at nulls first, coalesce(w.tier, 2), w.id limit $2`, [now.toISOString(), limit, days])).rows;
+    `select x.id from (
+       select w.id, w.last_checked_at, w.country_iso2,
+              row_number() over (partition by w.country_iso2, w.school order by w.id) page_no,
+              dense_rank() over (partition by w.country_iso2 order by coalesce(w.tier, 2), w.school) school_rank
+         from watch_pages w
+        where w.status = 'active'
+          and ($4::text = 'all' or ($4::text = 'discover') = (w.kind <> 'programme'))
+          and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - make_interval(days => $3::int))
+          and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
+     ) x
+     order by x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane])).rows;
   for (const r of rows) await enqueue(db, "ingest", "check_page", { pageId: r.id });
   return rows.length;
 }

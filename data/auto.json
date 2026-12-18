@@ -1,0 +1,9 @@
+{
+  "excludeCountries": ["NG"],
+  "schoolsPerCountry": 100,
+  "schoolsEveryDays": 30,
+  "pagesEveryDays": 14,
+  "discoveryPerHour": 200,
+  "programmesPerHour": 60,
+  "seedVersion": 1
+}

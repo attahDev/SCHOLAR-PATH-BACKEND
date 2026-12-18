@@ -2,7 +2,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
 import { stageRecord } from "../src/catalog/staging.js";
-import { seedFromList, autoPublish, systemId, targetCountries, seedDue, pickSchools } from "../src/sources/auto.js";
+import { queueDue } from "../src/sources/watch.js";
+import { seedFromList, autoPublish, systemId, targetCountries, seedDue, pickSchools, markSeeded } from "../src/sources/auto.js";
 
 let bad = 0, total = 0;
 const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) bad++; console.log((ok ? "pass " : "FAIL ") + name + (ok ? "" : "  " + detail)); };
@@ -44,6 +45,16 @@ check("later runs reach the lower tiers", (await q(`select count(*)::int c from 
 check("a failing label call falls back to plain order", (await seedFromList(db, { get: async () => [sch("Zeta University", "z.example.ng")], countries: ["NG"], per: 1, llm: { gen: async () => { throw new Error("down"); } } })) === 2);
 check("picking spreads across states", pickSchools([1, 2, 3, 4].map(n => ({ u: { name: "S" + n }, origin: "", map: "", state: n < 3 ? "A" : "B", tier: null })), 2).map(x => x.state).join("") === "AB");
 
+for (const [u, sc, c] of [["https://f.example.fr/p1", "S1", "FR"], ["https://f.example.fr/p2", "S1", "FR"], ["https://f.example.fr/p3", "S1", "FR"], ["https://i.example.it/p4", "S2", "IT"]]) await db.query(`insert into watch_pages (url, kind, school, country_iso2) values ($1,'programme',$2,$3)`, [u, sc, c]);
+const lanesNow = new Date(Date.now() + 40 * 864e5);
+const disc = await queueDue(db, lanesNow, 10000, "discover");
+check("the discovery lane only takes sitemaps and index pages", disc > 0 && (await q(`select count(*)::int c from jobs j join watch_pages w on w.id = (j.payload->>'pageId')::int where w.kind = 'programme'`))[0].c === 0);
+const read = await queueDue(db, lanesNow, 2, "read");
+const readUrls = (await q(`select w.url from jobs j join watch_pages w on w.id = (j.payload->>'pageId')::int where w.kind = 'programme' order by w.url`)).map(r => r.url);
+check("programme pages are read one school at a time across countries", read === 2 && readUrls.join("|") === "https://f.example.fr/p1|https://i.example.it/p4", readUrls.join("|"));
+
+check("seeding is due until the current settings have been applied", await seedDue(db));
+await markSeeded(db);
 check("seeding is not due right after a run", !(await seedDue(db)));
 check("seeding is not due 10 days later", !(await seedDue(db, new Date(Date.now() + 10 * 864e5))));
 check("seeding is due again after a month", await seedDue(db, new Date(Date.now() + 31 * 864e5)));

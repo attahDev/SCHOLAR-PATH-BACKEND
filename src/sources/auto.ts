@@ -3,6 +3,7 @@ import { publishStaged, rejectStaged } from "../catalog/staging.js";
 import { activate } from "../catalog/lifecycle.js";
 import { CatalogError } from "../catalog/common.js";
 import { queueDue } from "./watch.js";
+import { autoConfig } from "./config.js";
 import type { Llm } from "../ai/gemini.js";
 
 const LIST = "https://raw.githubusercontent.com/Hipo/university-domains-list/master/world_universities_and_domains.json";
@@ -22,9 +23,8 @@ const getJson = async (url: string) => {
 };
 
 export async function targetCountries(db: Db): Promise<string[]> {
-  const env = process.env.AUTO_COUNTRIES;
-  if (env) return env.split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
-  return (await db.query(`select iso2 from countries where not launch_origin order by iso2`)).rows.map((r: any) => r.iso2);
+  const skip = new Set(autoConfig.excludeCountries.map(c => c.toUpperCase()));
+  return (await db.query(`select iso2 from countries order by iso2`)).rows.map((r: any) => r.iso2 as string).filter(c => !skip.has(c));
 }
 
 interface Cand { u: any; origin: string; map: string; state: string | null; tier: number | null }
@@ -70,7 +70,7 @@ export function pickSchools(c: Cand[], per: number): Cand[] {
 
 export async function seedFromList(db: Db, o: { get?: () => Promise<any[]>; countries?: string[]; per?: number; llm?: Llm | null } = {}): Promise<number> {
   const list: any[] = await (o.get ?? (() => getJson(LIST)))();
-  const per = o.per ?? Number(process.env.AUTO_SITES_PER_COUNTRY ?? 100);
+  const per = o.per ?? autoConfig.schoolsPerCountry;
   const countries = o.countries ?? await targetCountries(db);
   let added = 0;
   for (const iso of countries) {
@@ -131,17 +131,30 @@ export async function autoPublish(db: Db, o: { min?: number } = {}): Promise<{ p
   return { published, skipped, waiting };
 }
 
+const SEED_FLAG = "auto_seed_version";
+
+export async function markSeeded(db: Db): Promise<void> {
+  await db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [SEED_FLAG, JSON.stringify(autoConfig.seedVersion)]);
+}
+
 export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean } = {}) {
-  const seeded = o.seed ? await seedFromList(db, { llm }).catch(e => { console.error("Seeding sources failed:", e?.message); return 0; }) : 0;
-  const queued = llm ? await queueDue(db, new Date(), Number(process.env.WATCH_PER_HOUR ?? 25)).catch(e => { console.error("Queueing pages failed:", e?.message); return 0; }) : 0;
+  let seeded = 0;
+  if (o.seed) {
+    try { seeded = await seedFromList(db, { llm }); await markSeeded(db); }
+    catch (e: any) { console.error("Seeding sources failed:", e?.message); }
+  }
+  const lane = (n: number, l: "discover" | "read") => queueDue(db, new Date(), n, l).catch(e => { console.error("Queueing pages failed:", e?.message); return 0; });
+  const discovered = await lane(autoConfig.discoveryPerHour, "discover");
+  const queued = llm ? await lane(autoConfig.programmesPerHour, "read") : 0;
   const pub = process.env.AUTO_PUBLISH === "false" ? { published: 0, skipped: 0, waiting: 0 } : await autoPublish(db);
-  return { seeded, queued, ...pub };
+  return { seeded, discovered, queued, ...pub };
 }
 
 export async function seedDue(db: Db, now = new Date()): Promise<boolean> {
-  const days = Number(process.env.SCHOOLS_EVERY_DAYS ?? 30);
+  const done = (await db.query(`select value from app_flags where key = $1`, [SEED_FLAG])).rows[0]?.value;
+  if (String(done) !== String(autoConfig.seedVersion)) return true;
   const last = (await db.query(`select max(created_at) t from watch_pages where path_filter = $1`, [FILTER])).rows[0]?.t;
-  return !last || now.getTime() - new Date(last).getTime() >= days * 864e5;
+  return !last || now.getTime() - new Date(last).getTime() >= autoConfig.schoolsEveryDays * 864e5;
 }
 
 export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
