@@ -29,7 +29,7 @@ check("a second run moves on to new schools and never duplicates", n2 === 2 && (
 check("schools without a usable link are skipped", (await q(`select count(*)::int c from watch_pages where school in ('No Site','Bad Site')`))[0].c === 0);
 check("the country limit is respected", (await seedFromList(db, { get, countries: ["AT"], per: 0 })) === 0);
 
-check("every country is a target by default", (await targetCountries(db)).length > 150 && (await targetCountries(db)).includes("NG") && (await targetCountries(db)).includes("BR"));
+check("every country except the home market is a target by default", (await targetCountries(db)).length > 150 && !(await targetCountries(db)).includes("NG") && (await targetCountries(db)).includes("BR"));
 
 const sch = (name: string, host: string, state: string | null = null) => ({ name, alpha_two_code: "NG", web_pages: [`https://${host}/`], "state-province": state });
 const ng = [sch("Alpha State University", "a.example.ng"), sch("Beta State University", "b.example.ng"), sch("Gamma Polytechnic", "c.example.ng"), sch("Delta College", "d.example.ng"), sch("Epsilon Institute", "e.example.ng")];

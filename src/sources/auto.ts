@@ -24,7 +24,7 @@ const getJson = async (url: string) => {
 export async function targetCountries(db: Db): Promise<string[]> {
   const env = process.env.AUTO_COUNTRIES;
   if (env) return env.split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
-  return (await db.query(`select iso2 from countries order by iso2`)).rows.map((r: any) => r.iso2);
+  return (await db.query(`select iso2 from countries where not launch_origin order by iso2`)).rows.map((r: any) => r.iso2);
 }
 
 interface Cand { u: any; origin: string; map: string; state: string | null; tier: number | null }
