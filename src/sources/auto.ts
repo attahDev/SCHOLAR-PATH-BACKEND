@@ -159,8 +159,10 @@ export async function seedDue(db: Db, now = new Date()): Promise<boolean> {
 
 export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
   for (;;) {
-    try { console.log("Auto round:", await autoRound(db, llm, { seed: await seedDue(db) })); }
-    catch (e: any) { console.error("Auto round failed:", e?.message); }
+    let note: object;
+    try { const result = await autoRound(db, llm, { seed: await seedDue(db) }); console.log("Auto round:", result); note = { result }; }
+    catch (e: any) { console.error("Auto round failed:", e?.message); note = { error: String(e?.message ?? e).slice(0, 300) }; }
+    await db.query(`insert into app_flags (key, value) values ('auto_last_round', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ at: new Date().toISOString(), ai: !!llm, ...note })]).catch(() => {});
     await new Promise(r => setTimeout(r, 36e5));
   }
 }

@@ -258,3 +258,18 @@ export async function coverage(db: Db, adminId: string) {
       group by c.id order by schools, c.name`)).rows;
   return { countries };
 }
+
+export async function crawlerStatus(db: Db, adminId: string) {
+  await assertAdmin(db, adminId);
+  const one = async (sql: string) => (await db.query(sql)).rows;
+  return {
+    geminiConfigured: !!process.env.GEMINI_API_KEY,
+    lastRound: (await one(`select value from app_flags where key = 'auto_last_round'`))[0]?.value ?? null,
+    seedApplied: (await one(`select value from app_flags where key = 'auto_seed_version'`))[0]?.value ?? null,
+    pages: await one(`select kind, count(*)::int total, count(last_checked_at)::int checked, count(last_error)::int with_errors from watch_pages group by kind order by kind`),
+    jobs: await one(`select status, count(*)::int n from jobs where queue = 'ingest' and type = 'check_page' group by status order by status`),
+    recentErrors: await one(`select url, last_error from watch_pages where last_error is not null order by last_checked_at desc nulls last limit 5`),
+    pendingReview: (await one(`select count(*)::int n from ingestion_staging where status = 'pending'`))[0].n,
+    liveListings: (await one(`select count(*)::int n from opportunities where status = 'active'`))[0].n,
+  };
+}

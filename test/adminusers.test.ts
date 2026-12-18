@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
 import { register } from "../src/auth/service.js";
 import { listUsers, setRole } from "../src/auth/admins.js";
-import { coverage } from "../src/sources/watch.js";
+import { coverage, crawlerStatus } from "../src/sources/watch.js";
 import { systemId } from "../src/sources/auto.js";
 
 let bad = 0, total = 0;
@@ -38,6 +38,10 @@ await db.query(`insert into watch_pages (url, kind, school, country_iso2) values
 check("coverage is admin only", await fails(() => coverage(db, kid)) === "FORBIDDEN");
 const cov = (await coverage(db, boss)).countries;
 check("coverage lists every country with the emptiest first", cov.length > 190 && cov[0].schools === 0 && cov.find((c: any) => c.iso2 === "FR")?.schools === 1 && cov.find((c: any) => c.iso2 === "FR")?.pages === 1);
+
+check("crawler status is admin only", await fails(() => crawlerStatus(db, kid)) === "FORBIDDEN");
+const st = await crawlerStatus(db, boss);
+check("crawler status reports pages, jobs and the last round", st.pages.some((p: any) => p.kind === "index" && p.total === 1) && Array.isArray(st.jobs) && st.lastRound === null && st.liveListings === 0 && typeof st.geminiConfigured === "boolean");
 
 console.log(`\n${total - bad}/${total} passed`);
 process.exit(bad ? 1 : 0);
