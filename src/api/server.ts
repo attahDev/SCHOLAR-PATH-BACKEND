@@ -27,6 +27,7 @@ import { fileRoutes } from "./file-routes.js";
 import { searchRoutes } from "./search-routes.js";
 import { adminRoutes } from "./admin-routes.js";
 import { sourceRoutes } from "./source-routes.js";
+import { visaRoutes } from "./visa-routes.js";
 import { betaPublic, betaAuthed } from "./beta-routes.js";
 import { limiter, clientIp } from "./limit.js";
 import { BetaError } from "../beta/errors.js";
@@ -98,7 +99,7 @@ export function createApiServer(db: Db, deps: Deps = {}) {
     features: () => ({ ai: !!deps.llm, uploads: !!deps.store, billing: !!process.env.PAYSTACK_SECRET_KEY, email: !!deps.emailReady, inviteOnly: !!deps.inviteOnly, whatsapp: false, google: false, termsVersion: TERMS_VERSION }),
   };
   const routes = mkRoutes(!!deps.store);
-  const authed: Route[] = [...routes, ...searchRoutes, ...adminRoutes, ...sourceRoutes, ...aiRoutes(deps.llm ?? null), ...fileRoutes(deps.store ?? null), ...betaAuthed(bd)];
+  const authed: Route[] = [...routes, ...searchRoutes, ...adminRoutes, ...sourceRoutes, ...visaRoutes, ...aiRoutes(deps.llm ?? null), ...fileRoutes(deps.store ?? null), ...betaAuthed(bd)];
   const reg = limiter(30, 3600e3), forgot = limiter(10, 3600e3);
   const pub: Route[] = [
     ...publicRoutes,
