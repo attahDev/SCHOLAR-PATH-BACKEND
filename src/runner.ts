@@ -5,7 +5,7 @@ import { onDecisionsUpdated, runNightly } from "./notify/worker.js";
 import { newMatchAlerts, searchAlerts } from "./notify/triggers.js";
 import type { Sender } from "./notify/sender.js";
 import type { Llm } from "./ai/gemini.js";
-import { checkPage, queueDue } from "./sources/watch.js";
+import { checkPage } from "./sources/watch.js";
 
 const QUEUES: Queue[] = ["decision", "ingest", "verify", "notify", "digest", "export"];
 
@@ -50,6 +50,5 @@ export async function nightlyLoop(db: Db, sender: Sender, deps: RunDeps = {}): P
     await new Promise(r => setTimeout(r, next.getTime() - now.getTime()));
     try { console.log("Nightly run:", await runNightly(db, sender)); }
     catch (e) { console.error("Nightly run failed:", e); }
-    if (deps.llm) await queueDue(db).then(n => console.log("School pages queued:", n)).catch(e => console.error("Queueing school pages failed:", e?.message));
   }
 }

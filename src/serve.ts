@@ -4,6 +4,7 @@ import { makeSender } from "./notify/makeSender.js";
 import { makeLlm } from "./ai/gemini.js";
 import { makeStore } from "./storage/s3.js";
 import { pollLoop, nightlyLoop } from "./runner.js";
+import { autoLoop } from "./sources/auto.js";
 
 const db = connect();
 const port = Number(process.env.PORT ?? 3000);
@@ -26,5 +27,6 @@ createApiServer(db as any, { mail, llm, store, inviteOnly, emailReady }).listen(
   if (runJobs) {
     pollLoop(db as any, 2000, { llm });
     nightlyLoop(db as any, mail, { llm });
+    autoLoop(db as any, llm ?? null);
   }
 });

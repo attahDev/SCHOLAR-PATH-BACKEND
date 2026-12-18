@@ -79,7 +79,7 @@ async function discover(db: Db, w: any, page: Page, now: Date): Promise<number> 
     }
   } else urls = pageLinks(page.body, page.url);
   const keep = urls.filter(u => {
-    try { const x = new URL(u); return x.host === host && u !== w.url && (!w.path_filter || x.pathname.includes(w.path_filter)) && !/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(x.pathname); }
+    try { const x = new URL(u); return x.host === host && u !== w.url && (!w.path_filter || w.path_filter.split("|").some((f: string) => x.pathname.toLowerCase().includes(f.toLowerCase()))) && !/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(x.pathname); }
     catch { return false; }
   }).slice(0, MAX_KIDS);
   let added = 0;
