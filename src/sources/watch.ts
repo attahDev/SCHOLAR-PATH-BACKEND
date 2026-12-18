@@ -96,8 +96,14 @@ async function currentView(db: Db, oppId: number) {
   const deadlines = (await db.query(`select id, closes_on::text d from deadlines where opportunity_id = $1 and closes_on is not null order by closes_on`, [oppId])).rows;
   const t = (await db.query(`select tuition_amount::float8 a, tuition_currency c, tuition_period p from program_details where opportunity_id = $1 and tuition_amount is not null`, [oppId])).rows[0];
   const f = (await db.query(`select amount::float8 a, currency c, amount_period p from scholarship_details where opportunity_id = $1 and amount is not null`, [oppId])).rows[0];
-  return { deadlines, tuition: t, funding: f };
+  const reqs = (await db.query(`select id, kind, operator, value from requirements where opportunity_id = $1 order by id`, [oppId])).rows;
+  const prog = (await db.query(`select duration_months d, language_of_instruction l from program_details where opportunity_id = $1`, [oppId])).rows[0];
+  return { deadlines, tuition: t, funding: f, reqs, prog };
 }
+
+const flat = (v: any): any => Array.isArray(v) ? v.map(flat) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, flat(v[k])])) : v;
+const rkey = (r: any) => `${r.kind}|${r.operator ?? (r.kind === "eligible_nationalities" ? "in" : ">=")}|${JSON.stringify(flat(r.value))}`;
+const norm = (s: unknown) => String(s ?? "").trim().toLowerCase();
 
 const same = (a: any, b: any) => Number(a.a) === Number(b.a) && a.c === b.c && a.p === b.p;
 
@@ -117,6 +123,16 @@ export async function diffAgainst(db: Db, oppId: number, rec: any) {
     const n = { a: sc.amount, c: sc.currency, p: sc.amountPeriod };
     if (!same(cur.funding, n)) diff.push({ field: "funding", before: cur.funding, after: n });
   }
+  const reqs = Array.isArray(rec.requirements) ? rec.requirements.filter((r: any) => r && r.kind && r.value && typeof r.value === "object" && Object.keys(r.value).length) : [];
+  if (reqs.length) {
+    const have = new Map<string, any>(cur.reqs.map((r: any) => [rkey(r), r]));
+    const want = new Map<string, any>(reqs.map((r: any) => [rkey(r), r]));
+    const gone = [...have.keys()].filter(k => !want.has(k));
+    const fresh = [...want.keys()].filter(k => !have.has(k));
+    if (gone.length || fresh.length) diff.push({ field: "requirements", before: gone.map(k => ({ kind: have.get(k).kind, value: have.get(k).value })), after: fresh.map(k => ({ kind: want.get(k).kind, value: want.get(k).value })) });
+  }
+  if (pt?.durationMonths != null && cur.prog?.d != null && Number(pt.durationMonths) !== Number(cur.prog.d)) diff.push({ field: "duration", before: cur.prog.d, after: pt.durationMonths });
+  if (pt?.language && cur.prog?.l && norm(pt.language) !== norm(cur.prog.l)) diff.push({ field: "language", before: cur.prog.l, after: pt.language });
   return { diff, cur };
 }
 
@@ -131,6 +147,12 @@ async function recordChange(db: Db, oppId: number, pageId: number, diff: unknown
   if (fields.has("tuition")) await mark("opportunity", oppId, "tuition");
   if (fields.has("funding")) await mark("opportunity", oppId, "funding");
   if (fields.has("page")) await mark("opportunity", oppId, "page");
+  if (fields.has("requirements")) {
+    const hit = new Set((diff as any[]).filter(d => d.field === "requirements").flatMap(d => (d.before as any[]).map(b => b.kind)));
+    for (const r of cur.reqs ?? []) if (hit.has(r.kind) || !hit.size) await mark("requirement", r.id, "value");
+  }
+  if (fields.has("duration")) await mark("opportunity", oppId, "duration");
+  if (fields.has("language")) await mark("opportunity", oppId, "language");
   await refreshStatus(db, oppId);
 }
 

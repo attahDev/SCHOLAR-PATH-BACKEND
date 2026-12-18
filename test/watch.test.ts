@@ -112,8 +112,30 @@ check("a change can be resolved", (await openChanges(db, admin)).length === 0);
 const d = await diffAgainst(db, pub.opportunityId, JSON.parse(reply).record);
 check("tuition changes are caught too", (await diffAgainst(db, pub.opportunityId, { program: { tuitionAmount: 2000, tuitionCurrency: "EUR", tuitionPeriod: "year" } })).diff[0]?.field === "tuition" && d.diff.length === 1);
 
+const base = JSON.parse(reply).record;
+const same2 = await diffAgainst(db, pub.opportunityId, base);
+check("unchanged requirements are not flagged", !same2.diff.some((x: any) => x.field === "requirements"));
+const ielts = await diffAgainst(db, pub.opportunityId, { ...base, requirements: [{ kind: "ielts_min", value: { overall: 7 } }] });
+const rd = ielts.diff.find((x: any) => x.field === "requirements");
+check("a changed requirement is caught with before and after", !!rd && rd.before[0].value.overall === 6.5 && rd.after[0].value.overall === 7, JSON.stringify(rd));
+const nreq = await diffAgainst(db, pub.opportunityId, { ...base, requirements: [{ kind: "ielts_min", value: { overall: 6.5 } }, { kind: "required_document", value: { document: "cv" } }] });
+check("a new requirement is caught", nreq.diff.some((x: any) => x.field === "requirements" && x.after[0].kind === "required_document"));
+const dur = await diffAgainst(db, pub.opportunityId, { ...base, program: { ...base.program, durationMonths: 99 } });
+check("a changed duration is caught", dur.diff.some((x: any) => x.field === "duration"));
+await db.query(`update program_details set language_of_instruction = 'English' where opportunity_id = $1`, [pub.opportunityId]);
+const lang = await diffAgainst(db, pub.opportunityId, { ...base, program: { ...base.program, language: "German" } });
+check("a changed language of instruction is caught", lang.diff.some((x: any) => x.field === "language"));
+
+pages["https://school.example.edu/masters/ds"] = pageHtml("Fourth edit.");
+reply = rec({ requirements: [{ kind: "ielts_min", value: { overall: 7 } }], deadlines: [{ type: "admission", closesOn: "2027-06-01" }] });
+check("a page with a new requirement is flagged as changed", await checkPage(db, id, { llm, get, now: day(45) }) === "changed");
+const rch = (await openChanges(db, admin)).find((c: any) => c.diff.some((x: any) => x.field === "requirements"));
+check("the open change lists the requirement", !!rch);
+const rid = (await q(`select id from requirements where opportunity_id = $1 and kind = 'ielts_min'`, [pub.opportunityId]))[0].id;
+check("the changed requirement goes back to needs verification", (await q(`select status from current_verification where entity_type = 'requirement' and entity_id = $1 and field_name = 'value'`, [rid]))[0].status === "needs_verification");
+
 pages["https://school.example.edu/masters/ds"] = 404;
-check("a missing page is reported", await checkPage(db, id, { llm, get, now: day(50) }) === "failed");
+check("a missing page is reported", await checkPage(db, id, { llm, get, now: day(60) }) === "failed");
 const gone = await openChanges(db, admin);
 check("a missing page on a live listing becomes a change", gone.some((c: any) => c.diff[0].field === "page"));
 check("the page is marked failing and the source broken", (await q(`select status from watch_pages where id = $1`, [id]))[0].status === "failing" && (await q(`select status from sources where url = 'https://school.example.edu/masters/ds'`))[0].status === "broken");
