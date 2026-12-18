@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
 import { stageRecord } from "../src/catalog/staging.js";
-import { seedFromList, autoPublish, systemId, targetCountries } from "../src/sources/auto.js";
+import { seedFromList, autoPublish, systemId, targetCountries, seedDue } from "../src/sources/auto.js";
 
 let bad = 0, total = 0;
 const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) bad++; console.log((ok ? "pass " : "FAIL ") + name + (ok ? "" : "  " + detail)); };
@@ -28,6 +28,10 @@ const n2 = await seedFromList(db, { get, countries: ["DE"], per: 2 });
 check("a second run moves on to new schools and never duplicates", n2 === 2 && (await q(`select count(distinct url)::int c from watch_pages`))[0].c === 6, String(n2));
 check("schools without a usable link are skipped", (await q(`select count(*)::int c from watch_pages where school in ('No Site','Bad Site')`))[0].c === 0);
 check("the country limit is respected", (await seedFromList(db, { get, countries: ["AT"], per: 0 })) === 0);
+
+check("seeding is not due right after a run", !(await seedDue(db)));
+check("seeding is not due 10 days later", !(await seedDue(db, new Date(Date.now() + 10 * 864e5))));
+check("seeding is due again after a month", await seedDue(db, new Date(Date.now() + 31 * 864e5)));
 
 const rec = (title: string, over: any = {}) => ({
   type: "program", title, degreeLevel: "master", fieldSlug: "data-science",

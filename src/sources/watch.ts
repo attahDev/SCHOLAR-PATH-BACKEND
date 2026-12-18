@@ -37,12 +37,13 @@ export async function addPages(db: Db, adminId: string, pages: NewPage[]): Promi
 }
 
 export async function queueDue(db: Db, now = new Date(), limit = Number(process.env.WATCH_PER_NIGHT ?? 100)): Promise<number> {
+  const days = Number(process.env.PAGES_EVERY_DAYS ?? 14);
   const rows = (await db.query(
     `select w.id from watch_pages w
       where w.status = 'active'
-        and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - (case when w.kind = 'programme' then interval '7 days' else interval '14 days' end))
+        and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - make_interval(days => $3::int))
         and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
-      order by w.last_checked_at nulls first, w.id limit $2`, [now.toISOString(), limit])).rows;
+      order by w.last_checked_at nulls first, w.id limit $2`, [now.toISOString(), limit, days])).rows;
   for (const r of rows) await enqueue(db, "ingest", "check_page", { pageId: r.id });
   return rows.length;
 }

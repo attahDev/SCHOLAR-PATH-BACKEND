@@ -90,11 +90,15 @@ export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean } =
   return { seeded, queued, ...pub };
 }
 
+export async function seedDue(db: Db, now = new Date()): Promise<boolean> {
+  const days = Number(process.env.SCHOOLS_EVERY_DAYS ?? 30);
+  const last = (await db.query(`select max(created_at) t from watch_pages where path_filter = $1`, [FILTER])).rows[0]?.t;
+  return !last || now.getTime() - new Date(last).getTime() >= days * 864e5;
+}
+
 export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
-  let last = 0;
   for (;;) {
-    const seed = Date.now() - last > 864e5;
-    try { console.log("Auto round:", await autoRound(db, llm, { seed })); if (seed) last = Date.now(); }
+    try { console.log("Auto round:", await autoRound(db, llm, { seed: await seedDue(db) })); }
     catch (e: any) { console.error("Auto round failed:", e?.message); }
     await new Promise(r => setTimeout(r, 36e5));
   }
