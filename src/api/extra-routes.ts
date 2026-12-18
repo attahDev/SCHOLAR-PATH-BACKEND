@@ -99,8 +99,10 @@ export const extraRoutes = (docs: boolean): Route[] => [
   route("GET", "/opportunities", async (db, _u, _r, _p, q) => {
     const limit = Math.min(Number(q.get("limit") ?? 20) || 20, 50), offset = Math.max(Number(q.get("offset") ?? 0) || 0, 0);
     const rows = (await db.query(
-      `select o.id, o.title, o.type, o.degree_level, o.sponsored, o.sponsor_label, o.verification_status, c.name as country, c.iso2, f.name as field
+      `select o.id, o.title, o.type, o.degree_level, o.sponsored, o.sponsor_label, o.verification_status, c.name as country, c.iso2, f.name as field,
+              u.name as university, u.city, u.logo_url, pd.duration_months, pd.tuition_amount::float8 as tuition_amount, pd.tuition_currency, pd.tuition_period, pd.language_of_instruction
          from opportunities o join countries c on c.id=o.country_id join fields f on f.id=o.field_id
+         left join universities u on u.id=o.university_id left join program_details pd on pd.opportunity_id=o.id
         where o.status='active'
           and ($1::text is null or o.title ilike '%'||$1||'%')
           and ($2::text is null or c.iso2=$2) and ($3::text is null or o.type=$3) and ($4::text is null or o.degree_level=$4)
@@ -116,10 +118,18 @@ export const extraRoutes = (docs: boolean): Route[] => [
         where o.id=$1 and o.status in ('active','expired')`, [id])).rows[0];
     if (!opp) throw new AppsError("NOT_FOUND", "Opportunity not found");
     const deadlines = (await db.query(`select * from deadlines where opportunity_id=$1 order by closes_on nulls last`, [id])).rows;
+    const university = opp.university_id ? (await db.query(`select u.name, u.city, u.website, u.admissions_url, u.logo_url, c.name as country from universities u join countries c on c.id=u.country_id where u.id=$1`, [opp.university_id])).rows[0] ?? null : null;
+    const provider = opp.provider_id ? (await db.query(`select name, provider_type from providers where id=$1`, [opp.provider_id])).rows[0] ?? null : null;
+    const program = (await db.query(`select duration_months, tuition_amount::float8 as tuition_amount, tuition_currency, tuition_period, language_of_instruction, delivery, study_mode, ects, application_fee::float8 as application_fee, application_fee_currency, outline from program_details where opportunity_id=$1`, [id])).rows[0] ?? null;
+    const scholarship = (await db.query(`select funding_type, amount::float8 as amount, currency, amount_period, covers_tuition, covers_living, covers_accommodation, covers_travel, covers_insurance from scholarship_details where opportunity_id=$1`, [id])).rows[0] ?? null;
+    const requirements = (await db.query(
+      `select r.id, r.kind, r.operator, r.value, r.strictness, r.original_text, coalesce(v.status = 'verified', false) as verified
+         from requirements r left join current_verification v on v.entity_type='requirement' and v.entity_id=r.id and v.field_name='value'
+        where r.opportunity_id=$1 order by r.id`, [id])).rows;
     const decision = await computeDecision(db, u, id);
     await track(db, u, "first_decision_viewed", { id }, true);
     if (decision.eligibility === "Eligible" || decision.eligibility === "Potentially Eligible") await track(db, u, "first_useful_opportunity", { id }, true);
-    return ok(200, { opportunity: opp, deadlines, decision });
+    return ok(200, { opportunity: opp, university, provider, program, scholarship, requirements, deadlines, decision });
   }),
   route("POST", "/opportunities/:id/report", async (db, u, req, p) => { const b = await body(req); const reportId = await submitReport(db, u, asInt(p.id), b.kind, b.message); await track(db, u, "report_submitted", { id: asInt(p.id) }); return ok(201, { reportId }); }),
 

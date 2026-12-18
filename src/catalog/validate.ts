@@ -22,6 +22,7 @@ export async function validateStaged(db: Db, p: any): Promise<string[]> {
   if (p.sponsored) need(typeof p.sponsorLabel === "string" && p.sponsorLabel.length > 0, "sponsored opportunities must carry a sponsorLabel");
   if (p.applicationUrl != null) need(isUrl(p.applicationUrl), "applicationUrl must be a valid URL");
   if (p.type === "program") need(p.university?.name && p.university?.countryIso2, "programs need university.name and university.countryIso2");
+  for (const k of ["logoUrl", "website", "admissionsUrl"]) if (p.university?.[k] != null) need(isUrl(p.university[k]), `university.${k} must be a valid URL`);
   if (p.type === "scholarship") need(p.university?.name || p.providerName, "scholarships need a university or providerName");
 
   const iso = p.countryIso2 ?? p.university?.countryIso2;
@@ -37,6 +38,13 @@ export async function validateStaged(db: Db, p: any): Promise<string[]> {
       need(["year", "semester", "total"].includes(g.tuitionPeriod), "tuitionPeriod is required with tuitionAmount");
     }
     if (g.durationMonths != null) need(Number.isInteger(g.durationMonths) && g.durationMonths > 0, "durationMonths must be a positive integer");
+    if (g.ects != null) need(Number.isInteger(g.ects) && g.ects > 0, "ects must be a positive integer");
+    if (g.applicationFee != null) {
+      need(isNum(g.applicationFee) && g.applicationFee >= 0, "applicationFee must be a non-negative number");
+      need(/^[A-Z]{3}$/.test(g.applicationFeeCurrency ?? ""), "applicationFeeCurrency is required with applicationFee");
+    }
+    if (g.delivery != null) need(["on_campus", "online", "hybrid"].includes(g.delivery), "delivery must be on_campus, online or hybrid");
+    if (g.studyMode != null) need(["full_time", "part_time", "either"].includes(g.studyMode), "studyMode must be full_time, part_time or either");
   }
   if (p.type === "scholarship") {
     need(FUNDING.includes(p.scholarship?.fundingType), "scholarship.fundingType is required");

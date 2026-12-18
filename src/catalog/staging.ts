@@ -44,9 +44,10 @@ export async function publishStaged(db: Db, stagingId: number, adminId: string):
     const uCountry = (await db.query(`select id from countries where iso2 = $1`, [p.university.countryIso2 ?? countryIso])).rows[0].id;
     const slug = slugify(`${p.university.name}-${p.university.countryIso2 ?? countryIso}`);
     universityId = (await db.query(
-      `insert into universities (slug, name, country_id, city, website, admissions_url) values ($1,$2,$3,$4,$5,$6)
-       on conflict (slug) do update set city = coalesce(universities.city, excluded.city) returning id`,
-      [slug, p.university.name, uCountry, p.university.city ?? null, p.university.website ?? null, p.university.admissionsUrl ?? null])).rows[0].id;
+      `insert into universities (slug, name, country_id, city, website, admissions_url, logo_url) values ($1,$2,$3,$4,$5,$6,$7)
+       on conflict (slug) do update set city = coalesce(universities.city, excluded.city), website = coalesce(universities.website, excluded.website),
+         admissions_url = coalesce(universities.admissions_url, excluded.admissions_url), logo_url = coalesce(universities.logo_url, excluded.logo_url) returning id`,
+      [slug, p.university.name, uCountry, p.university.city ?? null, p.university.website ?? null, p.university.admissionsUrl ?? null, p.university.logoUrl ?? null])).rows[0].id;
   }
   if (p.providerName) {
     const ex = (await db.query(`select id from providers where name = $1 and country_id = $2`, [p.providerName, country])).rows[0];
@@ -69,8 +70,8 @@ export async function publishStaged(db: Db, stagingId: number, adminId: string):
 
   if (p.type === "program" && p.program) {
     const g = p.program;
-    await db.query(`insert into program_details (opportunity_id, duration_months, tuition_amount, tuition_currency, tuition_period, language_of_instruction, delivery, study_mode) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [opp, g.durationMonths ?? null, g.tuitionAmount ?? null, g.tuitionCurrency ?? null, g.tuitionPeriod ?? null, g.language ?? null, g.delivery ?? null, g.studyMode ?? null]);
+    await db.query(`insert into program_details (opportunity_id, duration_months, tuition_amount, tuition_currency, tuition_period, language_of_instruction, delivery, study_mode, ects, application_fee, application_fee_currency, outline) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [opp, g.durationMonths ?? null, g.tuitionAmount ?? null, g.tuitionCurrency ?? null, g.tuitionPeriod ?? null, g.language ?? null, g.delivery ?? null, g.studyMode ?? null, g.ects ?? null, g.applicationFee ?? null, g.applicationFee != null ? g.applicationFeeCurrency : null, g.outline ?? null]);
   }
   if (p.type === "scholarship") {
     const g = p.scholarship, c = g.covers ?? {};

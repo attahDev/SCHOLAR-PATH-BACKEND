@@ -158,3 +158,41 @@ export function sitemapLinks(xml: string): { pages: string[]; sitemaps: string[]
 }
 
 export const hashText = (s: string) => createHash("sha256").update(s.replace(/\s+/g, " ").trim()).digest("hex");
+
+const BAD_LOGO = /partner|sponsor|accredit|award|ranking|badge|social|footer|banner|hero|flag/i;
+
+export function pageLogo(html: string, base: string): string | null {
+  const abs = (v: unknown) => {
+    if (typeof v !== "string" || !v.trim() || /^data:/i.test(v.trim())) return null;
+    try { const u = new URL(v.trim(), base); return /^https?:$/.test(u.protocol) ? u.toString() : null; } catch { return null; }
+  };
+  const walk = (x: any): string | null => {
+    if (!x || typeof x !== "object") return null;
+    if (x.logo) { const l = abs(typeof x.logo === "string" ? x.logo : x.logo.url ?? x.logo.contentUrl); if (l) return l; }
+    for (const v of Object.values(x)) { const r = walk(v); if (r) return r; }
+    return null;
+  };
+  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try { const r = walk(JSON.parse(m[1])); if (r) return r; } catch {}
+  }
+  for (const m of html.slice(0, 40000).matchAll(/<img\b[^>]*>/gi)) {
+    const tag = m[0];
+    const attrs = ["class", "id", "alt", "src", "data-src"].map(a => tag.match(new RegExp(`\\b${a}\\s*=\\s*["']([^"']*)["']`, "i"))?.[1] ?? "").join(" ");
+    if (/logo/i.test(attrs) && !BAD_LOGO.test(attrs)) {
+      const src = tag.match(/\b(?:data-src|src)\s*=\s*["']([^"']+)["']/i)?.[1];
+      const l = abs(src);
+      if (l) return l;
+    }
+  }
+  for (const rel of ["apple-touch-icon", "icon"]) {
+    for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+      const tag = m[0];
+      const r = tag.match(/\brel\s*=\s*["']([^"']+)["']/i)?.[1]?.toLowerCase() ?? "";
+      if (r.split(/\s+/).includes(rel) || (rel === "icon" && r === "shortcut icon")) {
+        const l = abs(tag.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1]);
+        if (l && !/\.ico(\?|$)/i.test(l)) return l;
+      }
+    }
+  }
+  return null;
+}

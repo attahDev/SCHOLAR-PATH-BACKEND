@@ -4,7 +4,7 @@ import { enqueue } from "../jobs.js";
 import { stageRecord } from "../catalog/staging.js";
 import { refreshStatus } from "../catalog/verification.js";
 import { assertAdmin, audit, CatalogError } from "../catalog/common.js";
-import { FetchError, politeGet, htmlToText, pageLinks, sitemapLinks, hashText, type Page } from "./fetch.js";
+import { FetchError, politeGet, htmlToText, pageLinks, sitemapLinks, hashText, pageLogo, type Page } from "./fetch.js";
 import { extractRecord } from "./extract.js";
 
 export interface Deps { llm: Llm | null; get?: (url: string) => Promise<Page>; now?: Date }
@@ -174,7 +174,7 @@ export async function checkPage(db: Db, id: number, deps: Deps): Promise<Outcome
   if (!deps.llm) throw new Error("GEMINI_API_KEY is not set, so pages cannot be read");
 
   const fields = (await db.query(`select slug from fields order by slug`)).rows.map((r: any) => r.slug);
-  const ex = await extractRecord(deps.llm, { url: w.url, text, school: w.school, countryIso2: w.country_iso2, sourceType: w.source_type }, fields);
+  const ex = await extractRecord(deps.llm, { url: w.url, text, school: w.school, countryIso2: w.country_iso2, sourceType: w.source_type, logo: pageLogo(page.body, page.url) }, fields);
   const stamp = `update watch_pages set content_hash = $2, last_checked_at = $3, extracted_at = $3, fail_count = 0, last_error = $4`;
 
   if (!ex.relevant) {

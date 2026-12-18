@@ -153,6 +153,9 @@ export async function catchUp(db: Db): Promise<number> {
 
 export async function dashboardFor(db: Db, userId: string, limit = 20) {
   return (await db.query(
-    `select dr.*, o.title, o.type, o.country_id from decision_results dr join opportunities o on o.id = dr.opportunity_id
+    `select dr.*, o.title, o.type, o.country_id, o.degree_level, u.name as university, u.city, u.logo_url, c.name as country,
+            pd.duration_months, pd.tuition_amount::float8 as tuition_amount, pd.tuition_currency, pd.tuition_period
+       from decision_results dr join opportunities o on o.id = dr.opportunity_id join countries c on c.id = o.country_id
+       left join universities u on u.id = o.university_id left join program_details pd on pd.opportunity_id = o.id
       where dr.user_id = $1 and dr.excluded_reason is null order by dr.rank_key desc limit $2`, [userId, limit])).rows;
 }
