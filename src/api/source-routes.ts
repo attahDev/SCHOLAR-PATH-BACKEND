@@ -1,6 +1,6 @@
 import { route, ok, asInt, body, type Route } from "./routing.js";
 import { CatalogError } from "../catalog/common.js";
-import { addPages, listPages, queuePage, openChanges, resolveChange } from "../sources/watch.js";
+import { addPages, listPages, queuePage, openChanges, resolveChange, coverage } from "../sources/watch.js";
 
 export const sourceRoutes: Route[] = [
   route("POST", "/admin/watch", async (db, u, req) => {
@@ -8,6 +8,7 @@ export const sourceRoutes: Route[] = [
     if (!Array.isArray(b.pages) || !b.pages.length) throw new CatalogError("INVALID", "Send a list of pages to watch");
     return ok(201, { results: await addPages(db, u, b.pages) });
   }),
+  route("GET", "/admin/coverage", async (db, u) => ok(200, await coverage(db, u))),
   route("GET", "/admin/watch", async (db, u) => ok(200, await listPages(db, u))),
   route("POST", "/admin/watch/:id/check", async (db, u, _r, p) => { await queuePage(db, u, asInt(p.id)); return ok(202, { queued: true }); }),
   route("GET", "/admin/changes", async (db, u) => ok(200, { changes: await openChanges(db, u) })),

@@ -248,3 +248,13 @@ export async function listPages(db: Db, adminId: string) {
   const counts = (await db.query(`select status, count(*)::int n from watch_pages group by status`)).rows;
   return { pages, counts };
 }
+
+export async function coverage(db: Db, adminId: string) {
+  await assertAdmin(db, adminId);
+  const countries = (await db.query(
+    `select c.iso2, c.name, count(distinct w.school)::int schools, count(w.id) filter (where w.kind = 'programme')::int pages,
+            (select count(*)::int from opportunities o where o.country_id = c.id and o.status = 'active') live
+       from countries c left join watch_pages w on w.country_iso2 = c.iso2
+      group by c.id order by schools, c.name`)).rows;
+  return { countries };
+}
