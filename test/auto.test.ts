@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
 import { stageRecord } from "../src/catalog/staging.js";
-import { seedFromList, autoPublish, systemId, targetCountries, seedDue } from "../src/sources/auto.js";
+import { seedFromList, autoPublish, systemId, targetCountries, seedDue, pickSchools } from "../src/sources/auto.js";
 
 let bad = 0, total = 0;
 const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) bad++; console.log((ok ? "pass " : "FAIL ") + name + (ok ? "" : "  " + detail)); };
@@ -28,6 +28,21 @@ const n2 = await seedFromList(db, { get, countries: ["DE"], per: 2 });
 check("a second run moves on to new schools and never duplicates", n2 === 2 && (await q(`select count(distinct url)::int c from watch_pages`))[0].c === 6, String(n2));
 check("schools without a usable link are skipped", (await q(`select count(*)::int c from watch_pages where school in ('No Site','Bad Site')`))[0].c === 0);
 check("the country limit is respected", (await seedFromList(db, { get, countries: ["AT"], per: 0 })) === 0);
+
+check("every country is a target by default", (await targetCountries(db)).length > 150 && (await targetCountries(db)).includes("NG") && (await targetCountries(db)).includes("BR"));
+
+const sch = (name: string, host: string, state: string | null = null) => ({ name, alpha_two_code: "NG", web_pages: [`https://${host}/`], "state-province": state });
+const ng = [sch("Alpha State University", "a.example.ng"), sch("Beta State University", "b.example.ng"), sch("Gamma Polytechnic", "c.example.ng"), sch("Delta College", "d.example.ng"), sch("Epsilon Institute", "e.example.ng")];
+const labels = [{ i: 0, state: "Lagos", tier: 1 }, { i: 1, state: "Lagos", tier: 1 }, { i: 2, state: "Kano", tier: 1 }, { i: 3, state: "Ogun", tier: 3 }, { i: 4, state: null, tier: null }];
+const llm = { gen: async () => JSON.stringify(labels) };
+await seedFromList(db, { get: async () => ng, countries: ["NG"], per: 3, llm });
+const picked = (await q(`select school from watch_pages where country_iso2 = 'NG' and kind = 'index' order by id`)).map(r => r.school);
+check("top schools come first and states are spread", picked.join("|") === "Alpha State University|Gamma Polytechnic|Beta State University", picked.join("|"));
+check("state and tier are stored on the watch", (await q(`select state, tier from watch_pages where url = 'https://c.example.ng/'`))[0].state === "Kano");
+await seedFromList(db, { get: async () => ng, countries: ["NG"], per: 3, llm });
+check("later runs reach the lower tiers", (await q(`select count(*)::int c from watch_pages where country_iso2 = 'NG' and kind = 'index'`))[0].c === 5);
+check("a failing label call falls back to plain order", (await seedFromList(db, { get: async () => [sch("Zeta University", "z.example.ng")], countries: ["NG"], per: 1, llm: { gen: async () => { throw new Error("down"); } } })) === 2);
+check("picking spreads across states", pickSchools([1, 2, 3, 4].map(n => ({ u: { name: "S" + n }, origin: "", map: "", state: n < 3 ? "A" : "B", tier: null })), 2).map(x => x.state).join("") === "AB");
 
 check("seeding is not due right after a run", !(await seedDue(db)));
 check("seeding is not due 10 days later", !(await seedDue(db, new Date(Date.now() + 10 * 864e5))));

@@ -43,7 +43,7 @@ export async function queueDue(db: Db, now = new Date(), limit = Number(process.
       where w.status = 'active'
         and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - make_interval(days => $3::int))
         and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
-      order by w.last_checked_at nulls first, w.id limit $2`, [now.toISOString(), limit, days])).rows;
+      order by w.last_checked_at nulls first, coalesce(w.tier, 2), w.id limit $2`, [now.toISOString(), limit, days])).rows;
   for (const r of rows) await enqueue(db, "ingest", "check_page", { pageId: r.id });
   return rows.length;
 }
@@ -86,8 +86,8 @@ async function discover(db: Db, w: any, page: Page, now: Date): Promise<number> 
   let added = 0;
   for (const u of keep) {
     const r = await db.query(
-      `insert into watch_pages (url, kind, school, country_iso2, source_type) values ($1,'programme',$2,$3,$4) on conflict (url) do nothing returning id`,
-      [u, w.school, w.country_iso2, w.source_type]);
+      `insert into watch_pages (url, kind, school, country_iso2, source_type, state, tier) values ($1,'programme',$2,$3,$4,$5,$6) on conflict (url) do nothing returning id`,
+      [u, w.school, w.country_iso2, w.source_type, w.state, w.tier]);
     if (r.rows[0]) added++;
   }
   return added;

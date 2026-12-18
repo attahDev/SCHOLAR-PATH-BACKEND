@@ -24,29 +24,77 @@ const getJson = async (url: string) => {
 export async function targetCountries(db: Db): Promise<string[]> {
   const env = process.env.AUTO_COUNTRIES;
   if (env) return env.split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
-  return (await db.query(`select iso2 from countries where launch_destination order by iso2`)).rows.map((r: any) => r.iso2);
+  return (await db.query(`select iso2 from countries order by iso2`)).rows.map((r: any) => r.iso2);
 }
 
-export async function seedFromList(db: Db, o: { get?: () => Promise<any[]>; countries?: string[]; per?: number } = {}): Promise<number> {
+interface Cand { u: any; origin: string; map: string; state: string | null; tier: number | null }
+
+const LABEL = `You label higher education institutions. For each numbered name, give the first-level region (state, province or similar) where its main campus is, and a tier. Reply with JSON only: an array of {"i": number, "state": string or null, "tier": 1, 2, 3 or null}.
+- state: the official name of the region. Use null if you are not sure.
+- tier 1: nationally leading, widely known universities. tier 2: established universities and colleges. tier 3: small, new or specialised institutions. Use null if you are not sure.
+Never guess.`;
+
+export async function labelSchools(llm: Llm, country: string, names: string[]): Promise<Map<number, { state: string | null; tier: number | null }>> {
+  const out = new Map<number, { state: string | null; tier: number | null }>();
+  for (let from = 0; from < names.length && from < 720; from += 120) {
+    const chunk = names.slice(from, from + 120);
+    try {
+      const raw = await llm.gen(LABEL, `Country: ${country}\n${chunk.map((n, i) => `${i}. ${n}`).join("\n")}`, true, 8192);
+      const arr = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+      for (const x of Array.isArray(arr) ? arr : []) {
+        const i = Number(x?.i);
+        if (!Number.isInteger(i) || i < 0 || i >= chunk.length) continue;
+        out.set(from + i, { state: typeof x.state === "string" && x.state.trim() ? x.state.trim().slice(0, 80) : null, tier: [1, 2, 3].includes(Number(x.tier)) ? Number(x.tier) : null });
+      }
+    } catch (e: any) { console.error(`Labelling schools in ${country} failed:`, e?.message); }
+  }
+  return out;
+}
+
+export function pickSchools(c: Cand[], per: number): Cand[] {
+  const out: Cand[] = [];
+  for (const t of [1, 2, 3]) {
+    const group = c.filter(x => (x.tier ?? 2) === t).sort((a, b) => String(a.u.name).localeCompare(String(b.u.name)));
+    const queues = new Map<string, Cand[]>();
+    for (const x of group) { const k = x.state ?? ""; queues.set(k, [...(queues.get(k) ?? []), x]); }
+    const lists = [...queues.values()];
+    for (let i = 0; out.length < per; i++) {
+      let any = false;
+      for (const l of lists) if (l[i] && out.length < per) { out.push(l[i]); any = true; }
+      if (!any) break;
+    }
+    if (out.length >= per) break;
+  }
+  return out;
+}
+
+export async function seedFromList(db: Db, o: { get?: () => Promise<any[]>; countries?: string[]; per?: number; llm?: Llm | null } = {}): Promise<number> {
   const list: any[] = await (o.get ?? (() => getJson(LIST)))();
-  const per = o.per ?? Number(process.env.AUTO_SITES_PER_COUNTRY ?? 40);
+  const per = o.per ?? Number(process.env.AUTO_SITES_PER_COUNTRY ?? 100);
   const countries = o.countries ?? await targetCountries(db);
   let added = 0;
   for (const iso of countries) {
     const have = new Set((await db.query(`select url from watch_pages where country_iso2 = $1`, [iso])).rows.map((r: any) => r.url));
-    const rows = list.filter(u => u.alpha_two_code === iso && u.web_pages?.[0]).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    let n = 0;
-    for (const u of rows) {
-      if (n >= per) break;
+    const cands: Cand[] = [];
+    const seen = new Set<string>();
+    for (const u of list.filter(u => u.alpha_two_code === iso && u.web_pages?.[0])) {
       let origin: string;
       try { const x = new URL(u.web_pages[0]); if (x.protocol !== "https:" && x.protocol !== "http:") continue; origin = x.origin; } catch { continue; }
       const map = `${origin}/sitemap.xml`;
-      if (have.has(map)) continue;
-      n++;
-      for (const [url, kind] of [[map, "sitemap"], [`${origin}/`, "index"]] as const) {
+      if (have.has(map) || seen.has(origin)) continue;
+      seen.add(origin);
+      cands.push({ u, origin, map, state: typeof u["state-province"] === "string" && u["state-province"].trim() ? u["state-province"].trim() : null, tier: null });
+    }
+    if (o.llm && cands.length && per > 0) {
+      const name = (await db.query(`select name from countries where iso2 = $1`, [iso])).rows[0]?.name ?? iso;
+      const labels = await labelSchools(o.llm, name, cands.map(c => String(c.u.name)));
+      cands.forEach((c, i) => { const l = labels.get(i); if (l) { c.state = c.state ?? l.state; c.tier = l.tier; } });
+    }
+    for (const c of pickSchools(cands, per)) {
+      for (const [url, kind] of [[c.map, "sitemap"], [`${c.origin}/`, "index"]] as const) {
         const r = await db.query(
-          `insert into watch_pages (url, kind, school, country_iso2, source_type, path_filter) values ($1,$2,$3,$4,'university',$5) on conflict (url) do nothing returning id`,
-          [url, kind, u.name, iso, FILTER]);
+          `insert into watch_pages (url, kind, school, country_iso2, source_type, path_filter, state, tier) values ($1,$2,$3,$4,'university',$5,$6,$7) on conflict (url) do nothing returning id`,
+          [url, kind, c.u.name, iso, FILTER, c.state, c.tier]);
         if (r.rows[0]) added++;
       }
     }
@@ -84,7 +132,7 @@ export async function autoPublish(db: Db, o: { min?: number } = {}): Promise<{ p
 }
 
 export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean } = {}) {
-  const seeded = o.seed ? await seedFromList(db).catch(e => { console.error("Seeding sources failed:", e?.message); return 0; }) : 0;
+  const seeded = o.seed ? await seedFromList(db, { llm }).catch(e => { console.error("Seeding sources failed:", e?.message); return 0; }) : 0;
   const queued = llm ? await queueDue(db, new Date(), Number(process.env.WATCH_PER_HOUR ?? 25)).catch(e => { console.error("Queueing pages failed:", e?.message); return 0; }) : 0;
   const pub = process.env.AUTO_PUBLISH === "false" ? { published: 0, skipped: 0, waiting: 0 } : await autoPublish(db);
   return { seeded, queued, ...pub };

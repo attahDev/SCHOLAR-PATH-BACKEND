@@ -11,13 +11,13 @@ const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) fa
 const db = new PGlite();
 const dir = fileURLToPath(new URL("../db/migrations", import.meta.url));
 const applied = await migrate(db as any, dir);
-check("migrations apply cleanly", applied.length === 28, JSON.stringify(applied));
+check("migrations apply cleanly", applied.length === 29, JSON.stringify(applied));
 check("migrations are idempotent", (await migrate(db as any, dir)).length === 0);
 
 const q = async (sql: string, p: any[] = []) => (await db.query(sql, p)).rows as any[];
 
 check("all 27 EU member states are launch destinations", (await q(`select count(*)::int n from countries where launch_destination and eu_member`))[0].n === 27);
-check("non-EU destinations are exactly GB, NO, CH, IS, US, CA, AU", (await q(`select string_agg(iso2, ',' order by iso2) s from countries where launch_destination and not eu_member`))[0].s === "AU,CA,CH,GB,IS,NO,US");
+check("every country is a destination", (await q(`select count(*)::int n from countries where not launch_destination`))[0].n === 0 && (await q(`select count(*)::int n from countries`))[0].n > 190);
 check("US and Canada are North America, Australia is Oceania", (await q(`select count(*)::int n from countries c join regions r on r.id=c.region_id where (c.iso2 in ('US','CA') and r.code='north-america') or (c.iso2='AU' and r.code='oceania')`))[0].n === 3);
 check("Nigeria and non-EU countries are not EU members", (await q(`select count(*)::int n from countries where eu_member and iso2 in ('NG','GB','NO','CH')`))[0].n === 0);
 check("all 54 African countries are present", (await q(`select count(*)::int n from countries c join regions r on r.id=c.region_id where r.code='africa'`))[0].n === 54);
