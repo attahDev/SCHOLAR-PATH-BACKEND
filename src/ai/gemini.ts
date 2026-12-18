@@ -1,11 +1,11 @@
 export class AiError extends Error { constructor(public code: string, message: string) { super(message); } }
 
-export interface Llm { gen(sys: string, text: string, json?: boolean): Promise<string> }
+export interface Llm { gen(sys: string, text: string, json?: boolean, max?: number): Promise<string> }
 
 export class Gemini implements Llm {
   constructor(private key: string, private model = "gemini-3.7-flash") {}
 
-  async gen(sys: string, text: string, json = false): Promise<string> {
+  async gen(sys: string, text: string, json = false, max = 2048): Promise<string> {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`;
     const res = await fetch(url, {
       method: "POST",
@@ -13,7 +13,7 @@ export class Gemini implements Llm {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: sys }] },
         contents: [{ role: "user", parts: [{ text }] }],
-        generationConfig: { maxOutputTokens: 2048, ...(json ? { responseMimeType: "application/json" } : {}) },
+        generationConfig: { maxOutputTokens: max, ...(json ? { responseMimeType: "application/json" } : {}) },
       }),
     });
     if (!res.ok) throw new AiError("PROVIDER_ERROR", `Gemini ${res.status}: ${(await res.text()).slice(0, 200)}`);

@@ -24,7 +24,7 @@ createApiServer(db as any, { mail, llm, store, inviteOnly, emailReady }).listen(
   console.log(`API listening on :${port}`);
   console.log(`features: invite-only=${inviteOnly} email=${emailReady} ai=${!!llm} uploads=${!!store} billing=${!!process.env.PAYSTACK_SECRET_KEY} jobs=${runJobs}`);
   if (runJobs) {
-    pollLoop(db as any);
-    nightlyLoop(db as any, mail);
+    pollLoop(db as any, 2000, { llm });
+    nightlyLoop(db as any, mail, { llm });
   }
 });

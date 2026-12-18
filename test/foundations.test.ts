@@ -11,7 +11,7 @@ const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) fa
 const db = new PGlite();
 const dir = fileURLToPath(new URL("../db/migrations", import.meta.url));
 const applied = await migrate(db as any, dir);
-check("migrations apply cleanly", applied.length === 24, JSON.stringify(applied));
+check("migrations apply cleanly", applied.length === 25, JSON.stringify(applied));
 check("migrations are idempotent", (await migrate(db as any, dir)).length === 0);
 
 const q = async (sql: string, p: any[] = []) => (await db.query(sql, p)).rows as any[];

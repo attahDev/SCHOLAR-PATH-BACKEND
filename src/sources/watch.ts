@@ -1,0 +1,220 @@
+import type { Db } from "../db.js";
+import type { Llm } from "../ai/gemini.js";
+import { enqueue } from "../jobs.js";
+import { stageRecord } from "../catalog/staging.js";
+import { refreshStatus } from "../catalog/verification.js";
+import { assertAdmin, audit, CatalogError } from "../catalog/common.js";
+import { FetchError, politeGet, htmlToText, pageLinks, sitemapLinks, hashText, type Page } from "./fetch.js";
+import { extractRecord } from "./extract.js";
+
+export interface Deps { llm: Llm | null; get?: (url: string) => Promise<Page>; now?: Date }
+export interface NewPage { url: string; kind?: string; school?: string; countryIso2?: string; sourceType?: string; pathFilter?: string }
+export type Outcome = "unchanged" | "staged" | "changed" | "discovered" | "skipped" | "failed";
+
+const KINDS = ["programme", "index", "sitemap"];
+const SOURCE_TYPES = ["university", "government", "scholarship_org", "admissions_portal", "intl_student_portal", "third_party"];
+const MAX_KIDS = 300;
+const EXTRACT_GAP_DAYS = 3;
+
+export async function addPages(db: Db, adminId: string, pages: NewPage[]): Promise<Array<{ url: string; id: number | null; error?: string }>> {
+  await assertAdmin(db, adminId);
+  const out: Array<{ url: string; id: number | null; error?: string }> = [];
+  for (const p of pages.slice(0, 200)) {
+    const kind = p.kind ?? "programme", type = p.sourceType ?? "university";
+    let url: string;
+    try { const u = new URL(p.url); if (!/^https?:$/.test(u.protocol)) throw 0; u.hash = ""; url = u.toString(); }
+    catch { out.push({ url: String(p.url), id: null, error: "Not a valid http(s) link" }); continue; }
+    if (!KINDS.includes(kind)) { out.push({ url, id: null, error: "kind must be programme, index or sitemap" }); continue; }
+    if (!SOURCE_TYPES.includes(type)) { out.push({ url, id: null, error: "Unknown sourceType" }); continue; }
+    if (p.countryIso2 && !(await db.query(`select 1 from countries where iso2 = $1`, [p.countryIso2])).rows.length) { out.push({ url, id: null, error: `Unknown country ${p.countryIso2}` }); continue; }
+    const r = await db.query(
+      `insert into watch_pages (url, kind, school, country_iso2, source_type, path_filter) values ($1,$2,$3,$4,$5,$6)
+       on conflict (url) do nothing returning id`, [url, kind, p.school ?? null, p.countryIso2 ?? null, type, p.pathFilter ?? null]);
+    out.push(r.rows[0] ? { url, id: r.rows[0].id } : { url, id: null, error: "Already watched" });
+  }
+  await audit(db, adminId, "watch_pages", "bulk", { added: out.filter(o => o.id).length });
+  return out;
+}
+
+export async function queueDue(db: Db, now = new Date(), limit = Number(process.env.WATCH_PER_NIGHT ?? 100)): Promise<number> {
+  const rows = (await db.query(
+    `select w.id from watch_pages w
+      where w.status = 'active'
+        and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - (case when w.kind = 'programme' then interval '7 days' else interval '14 days' end))
+        and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
+      order by w.last_checked_at nulls first, w.id limit $2`, [now.toISOString(), limit])).rows;
+  for (const r of rows) await enqueue(db, "ingest", "check_page", { pageId: r.id });
+  return rows.length;
+}
+
+export async function queuePage(db: Db, adminId: string, id: number): Promise<void> {
+  await assertAdmin(db, adminId);
+  const w = (await db.query(`update watch_pages set status = 'active', fail_count = 0 where id = $1 returning id`, [id])).rows[0];
+  if (!w) throw new CatalogError("NOT_FOUND", "Watched page not found");
+  await enqueue(db, "ingest", "check_page", { pageId: id });
+}
+
+async function markFailure(db: Db, id: number, e: FetchError, now: Date): Promise<void> {
+  const status = e.code === "ROBOTS" || e.code === "BLOCKED" ? "blocked" : e.status === 404 || e.status === 410 ? "failing" : null;
+  await db.query(
+    `update watch_pages set last_checked_at = $2, last_error = $3, fail_count = fail_count + 1,
+       status = case when $4::text is not null then $4 when fail_count + 1 >= 4 then 'failing' else status end where id = $1`,
+    [id, now, e.message, status]);
+}
+
+async function liveOpportunity(db: Db, url: string): Promise<number | null> {
+  const r = await db.query(
+    `select o.id from opportunities o join sources s on s.id = o.source_id where s.url = $1 and o.status <> 'archived' order by o.id limit 1`, [url]);
+  return r.rows[0]?.id ?? null;
+}
+
+async function discover(db: Db, w: any, page: Page, now: Date): Promise<number> {
+  let urls: string[];
+  const host = new URL(w.url).host;
+  if (w.kind === "sitemap") {
+    const first = sitemapLinks(page.body);
+    urls = first.pages;
+    for (const sm of first.sitemaps.slice(0, 5)) {
+      try { urls.push(...sitemapLinks((await politeGet(sm)).body).pages); } catch {}
+    }
+  } else urls = pageLinks(page.body, page.url);
+  const keep = urls.filter(u => {
+    try { const x = new URL(u); return x.host === host && u !== w.url && (!w.path_filter || x.pathname.includes(w.path_filter)) && !/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(x.pathname); }
+    catch { return false; }
+  }).slice(0, MAX_KIDS);
+  let added = 0;
+  for (const u of keep) {
+    const r = await db.query(
+      `insert into watch_pages (url, kind, school, country_iso2, source_type) values ($1,'programme',$2,$3,$4) on conflict (url) do nothing returning id`,
+      [u, w.school, w.country_iso2, w.source_type]);
+    if (r.rows[0]) added++;
+  }
+  return added;
+}
+
+async function currentView(db: Db, oppId: number) {
+  const deadlines = (await db.query(`select id, closes_on::text d from deadlines where opportunity_id = $1 and closes_on is not null order by closes_on`, [oppId])).rows;
+  const t = (await db.query(`select tuition_amount::float8 a, tuition_currency c, tuition_period p from program_details where opportunity_id = $1 and tuition_amount is not null`, [oppId])).rows[0];
+  const f = (await db.query(`select amount::float8 a, currency c, amount_period p from scholarship_details where opportunity_id = $1 and amount is not null`, [oppId])).rows[0];
+  return { deadlines, tuition: t, funding: f };
+}
+
+const same = (a: any, b: any) => Number(a.a) === Number(b.a) && a.c === b.c && a.p === b.p;
+
+export async function diffAgainst(db: Db, oppId: number, rec: any) {
+  const cur = await currentView(db, oppId);
+  const diff: Array<{ field: string; before: unknown; after: unknown }> = [];
+  const after = (rec.deadlines ?? []).map((d: any) => d.closesOn).filter(Boolean).sort();
+  const before = cur.deadlines.map((d: any) => d.d);
+  if (after.length && JSON.stringify(after) !== JSON.stringify(before)) diff.push({ field: "deadline", before, after });
+  const pt = rec.program;
+  if (pt?.tuitionAmount != null && cur.tuition) {
+    const n = { a: pt.tuitionAmount, c: pt.tuitionCurrency, p: pt.tuitionPeriod };
+    if (!same(cur.tuition, n)) diff.push({ field: "tuition", before: cur.tuition, after: n });
+  }
+  const sc = rec.scholarship;
+  if (sc?.amount != null && cur.funding) {
+    const n = { a: sc.amount, c: sc.currency, p: sc.amountPeriod };
+    if (!same(cur.funding, n)) diff.push({ field: "funding", before: cur.funding, after: n });
+  }
+  return { diff, cur };
+}
+
+async function recordChange(db: Db, oppId: number, pageId: number, diff: unknown[], cur: any, note: string): Promise<void> {
+  const open = (await db.query(`select id from source_changes where opportunity_id = $1 and status = 'open' limit 1`, [oppId])).rows[0];
+  if (open) await db.query(`update source_changes set diff = $2, page_id = $3, created_at = now() where id = $1`, [open.id, JSON.stringify(diff), pageId]);
+  else await db.query(`insert into source_changes (opportunity_id, page_id, diff) values ($1,$2,$3)`, [oppId, pageId, JSON.stringify(diff)]);
+  const fields = new Set((diff as any[]).map(d => d.field));
+  const mark = (type: string, id: number, field: string) => db.query(
+    `insert into verification_records (entity_type, entity_id, field_name, status, note) values ($1,$2,$3,'needs_verification',$4)`, [type, id, field, note]);
+  if (fields.has("deadline")) for (const d of cur.deadlines) await mark("deadline", d.id, "closes_on");
+  if (fields.has("tuition")) await mark("opportunity", oppId, "tuition");
+  if (fields.has("funding")) await mark("opportunity", oppId, "funding");
+  if (fields.has("page")) await mark("opportunity", oppId, "page");
+  await refreshStatus(db, oppId);
+}
+
+export async function checkPage(db: Db, id: number, deps: Deps): Promise<Outcome> {
+  const now = deps.now ?? new Date();
+  const w = (await db.query(`select * from watch_pages where id = $1`, [id])).rows[0];
+  if (!w || w.status !== "active") return "skipped";
+  const get = deps.get ?? politeGet;
+
+  let page: Page;
+  try { page = await get(w.url); }
+  catch (e: any) {
+    if (!(e instanceof FetchError)) throw e;
+    await markFailure(db, id, e, now);
+    if (e.status === 404 || e.status === 410) {
+      const opp = await liveOpportunity(db, w.url);
+      if (opp) {
+        await db.query(`update sources set status = 'broken' where url = $1`, [w.url]);
+        await recordChange(db, opp, id, [{ field: "page", before: "live", after: `gone (HTTP ${e.status})` }], {}, "The source page is gone");
+      }
+    }
+    return "failed";
+  }
+
+  if (w.kind !== "programme") {
+    const added = await discover(db, w, page, now);
+    await db.query(`update watch_pages set last_checked_at = $2, fail_count = 0, last_error = null where id = $1`, [id, now]);
+    return added ? "discovered" : "unchanged";
+  }
+
+  const text = htmlToText(page.body);
+  const hash = hashText(text);
+  if (hash === w.content_hash) {
+    await db.query(`update watch_pages set last_checked_at = $2, fail_count = 0, last_error = null where id = $1`, [id, now]);
+    return "unchanged";
+  }
+  if (w.extracted_at && now.getTime() - new Date(w.extracted_at).getTime() < EXTRACT_GAP_DAYS * 864e5) {
+    await db.query(`update watch_pages set last_checked_at = $2 where id = $1`, [id, now]);
+    return "skipped";
+  }
+  if (!deps.llm) throw new Error("GEMINI_API_KEY is not set, so pages cannot be read");
+
+  const fields = (await db.query(`select slug from fields order by slug`)).rows.map((r: any) => r.slug);
+  const ex = await extractRecord(deps.llm, { url: w.url, text, school: w.school, countryIso2: w.country_iso2, sourceType: w.source_type }, fields);
+  const stamp = `update watch_pages set content_hash = $2, last_checked_at = $3, extracted_at = $3, fail_count = 0, last_error = $4`;
+
+  if (!ex.relevant) {
+    await db.query(`${stamp}, status = 'paused' where id = $1`, [id, hash, now, "Not a single programme or scholarship page"]);
+    return "skipped";
+  }
+
+  const opp = await liveOpportunity(db, w.url);
+  if (opp) {
+    const { diff, cur } = await diffAgainst(db, opp, ex.record);
+    await db.query(`${stamp} where id = $1`, [id, hash, now, null]);
+    if (!diff.length) return "unchanged";
+    await recordChange(db, opp, id, diff, cur, "The school page now says something different");
+    return "changed";
+  }
+
+  await db.query(`delete from ingestion_staging where origin = 'scraper' and status = 'pending' and source_url = $1`, [w.url]);
+  await stageRecord(db, { origin: "scraper", extracted: ex.record, raw: { url: w.url, fetchedAt: now.toISOString(), warnings: ex.warnings, text: text.slice(0, 8000) }, confidence: ex.confidence });
+  await db.query(`${stamp} where id = $1`, [id, hash, now, null]);
+  return "staged";
+}
+
+export async function openChanges(db: Db, adminId: string) {
+  await assertAdmin(db, adminId);
+  return (await db.query(
+    `select c.id, c.opportunity_id, o.title, c.diff, c.created_at, w.url
+       from source_changes c join opportunities o on o.id = c.opportunity_id left join watch_pages w on w.id = c.page_id
+      where c.status = 'open' order by c.created_at desc limit 200`)).rows;
+}
+
+export async function resolveChange(db: Db, adminId: string, id: number, status: "dismissed" | "done", note?: string): Promise<void> {
+  await assertAdmin(db, adminId);
+  const r = await db.query(`update source_changes set status = $2, resolved_by = $3, resolved_at = now(), note = $4 where id = $1 and status = 'open' returning id`, [id, status, adminId, note ?? null]);
+  if (!r.rows[0]) throw new CatalogError("NOT_FOUND", "Open change not found");
+  await audit(db, adminId, "source_change", id, { status, note });
+}
+
+export async function listPages(db: Db, adminId: string) {
+  await assertAdmin(db, adminId);
+  const pages = (await db.query(`select id, url, kind, school, country_iso2, status, last_checked_at, last_error, fail_count from watch_pages order by id desc limit 500`)).rows;
+  const counts = (await db.query(`select status, count(*)::int n from watch_pages group by status`)).rows;
+  return { pages, counts };
+}
