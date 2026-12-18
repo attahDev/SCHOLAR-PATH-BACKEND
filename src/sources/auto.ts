@@ -3,6 +3,8 @@ import { publishStaged, rejectStaged } from "../catalog/staging.js";
 import { activate } from "../catalog/lifecycle.js";
 import { CatalogError } from "../catalog/common.js";
 import { queueDue } from "./watch.js";
+import { refreshStatus } from "../catalog/verification.js";
+import { geminiLeft } from "../ai/usage.js";
 import { autoConfig } from "./config.js";
 import type { Llm } from "../ai/gemini.js";
 
@@ -109,19 +111,31 @@ const open = (e: any) => {
   return d.some((x: any) => x.rolling || !x.closesOn || x.closesOn >= today);
 };
 
+// Values the AI could not find on the page are published, but flagged so students and admins see they are still to be confirmed.
+async function markToConfirm(db: Db, oppId: number, fields: string[]): Promise<void> {
+  if (!fields.length) return;
+  const note = "Not found on the source page. To be confirmed.";
+  const mark = (t: string, id: number, f: string) => db.query(`insert into verification_records (entity_type, entity_id, field_name, status, note) values ($1,$2,$3,'needs_verification',$4)`, [t, id, f, note]);
+  if (fields.includes("tuition")) await mark("opportunity", oppId, "tuition");
+  if (fields.includes("funding")) await mark("opportunity", oppId, "funding");
+  if (fields.includes("deadline")) for (const d of (await db.query(`select id from deadlines where opportunity_id = $1 and closes_on is not null`, [oppId])).rows) await mark("deadline", d.id, "closes_on");
+  await refreshStatus(db, oppId);
+}
+
 export async function autoPublish(db: Db, o: { min?: number } = {}): Promise<{ published: number; skipped: number; waiting: number }> {
-  const min = o.min ?? Number(process.env.AUTO_MIN_CONFIDENCE ?? 0.8);
+  const min = o.min ?? Number(process.env.AUTO_MIN_CONFIDENCE ?? 0.6);
   const sys = await systemId(db);
   const rows = (await db.query(
-    `select id, extracted, extraction_confidence::float8 c, validation_errors v from ingestion_staging where origin = 'scraper' and status = 'pending' order by id limit 200`)).rows;
+    `select id, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v from ingestion_staging where origin = 'scraper' and status = 'pending' order by id limit 200`)).rows;
   let published = 0, skipped = 0, waiting = 0;
   for (const s of rows) {
-    const bad = (s.v ?? []).length || (s.c ?? 0) < min || !TRUSTED.includes(s.extracted?.source?.type);
+    const bad = (s.v ?? []).length || (s.b ?? s.c ?? 0) < min || !TRUSTED.includes(s.extracted?.source?.type);
     if (bad) { waiting++; continue; }
     if (!open(s.extracted)) { await rejectStaged(db, s.id, sys, "All deadlines have passed"); skipped++; continue; }
     try {
       const r = await publishStaged(db, s.id, sys);
       await activate(db, r.opportunityId, sys);
+      await markToConfirm(db, r.opportunityId, Array.isArray(s.u) ? s.u : []);
       published++;
     } catch (e: any) {
       if (e instanceof CatalogError && e.code === "DUPLICATE") { await rejectStaged(db, s.id, sys, "Duplicate of an existing listing"); skipped++; }
@@ -156,6 +170,7 @@ export async function seedSlice(db: Db, llm: Llm | null, o: { budgetMs?: number;
   if (p.completedAt) return { added: 0, done: p.done.length, total: p.total, finished: true };
   const all = o.countries ?? await targetCountries(db);
   p.total = all.length;
+  const aiOk = llm && (await geminiLeft(db, autoConfig.geminiPerDay)) > 0 ? llm : null;
   const list: any[] = await (o.get ?? (() => getJson(LIST)))();
   const get = async () => list;
   const end = Date.now() + (o.budgetMs ?? 180000);
@@ -165,7 +180,7 @@ export async function seedSlice(db: Db, llm: Llm | null, o: { budgetMs?: number;
     const have = new Set(p.done);
     const next = all.filter(c => !have.has(c)).slice(0, group);
     if (!next.length || (!first && Date.now() >= end)) break;
-    const res = await Promise.all(next.map(iso => seedFromList(db, { get, countries: [iso], llm }).catch(e => { console.error(`Seeding ${iso} failed:`, e?.message); return 0; })));
+    const res = await Promise.all(next.map(iso => seedFromList(db, { get, countries: [iso], llm: aiOk }).catch(e => { console.error(`Seeding ${iso} failed:`, e?.message); return 0; })));
     added += res.reduce((a, b) => a + b, 0);
     p.done.push(...next);
     await setFlag(db, PROG, p);
@@ -184,9 +199,10 @@ export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean; mi
   const share = (n: number) => Math.max(1, Math.ceil(n * (o.minutes ?? 60) / 60));
   const lane = (n: number, l: "discover" | "read") => queueDue(db, new Date(), share(n), l).catch(e => { console.error("Queueing pages failed:", e?.message); return 0; });
   const discovered = await lane(autoConfig.discoveryPerHour, "discover");
-  const queued = llm ? await lane(autoConfig.programmesPerHour, "read") : 0;
+  const left = llm ? await geminiLeft(db, autoConfig.geminiPerDay) : 0;
+  const queued = llm ? await queueDue(db, new Date(), Math.min(share(autoConfig.programmesPerHour), left), "read").catch(e => { console.error("Queueing pages failed:", e?.message); return 0; }) : 0;
   const pub = process.env.AUTO_PUBLISH === "false" ? { published: 0, skipped: 0, waiting: 0 } : await autoPublish(db);
-  return { seeded, seedDone, seedTotal, discovered, queued, ...pub };
+  return { seeded, seedDone, seedTotal, discovered, queued, geminiLeft: left, ...pub };
 }
 
 export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {

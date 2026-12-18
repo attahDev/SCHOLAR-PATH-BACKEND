@@ -5,7 +5,10 @@ import { stageRecord } from "../catalog/staging.js";
 import { refreshStatus } from "../catalog/verification.js";
 import { assertAdmin, audit, CatalogError } from "../catalog/common.js";
 import { FetchError, politeGet, htmlToText, pageLinks, sitemapLinks, hashText, pageLogo, type Page } from "./fetch.js";
-import { extractRecord } from "./extract.js";
+import { extractRecord, notProgrammeReason } from "./extract.js";
+import { usageToday } from "../ai/usage.js";
+
+export const JUNK = /(^|\/)(news|newsroom|blog|events?|press|media|careers?|jobs|alumni|donat\w*|shop|login|contact|privacy|cookies?|gallery|photos?|videos?|calendar|staff|people|stories|tenders?)(\/|$|-)|televis/i;
 import { autoConfig } from "./config.js";
 
 export interface Deps { llm: Llm | null; get?: (url: string) => Promise<Page>; now?: Date }
@@ -87,7 +90,7 @@ async function discover(db: Db, w: any, page: Page, now: Date): Promise<number> 
     }
   } else urls = pageLinks(page.body, page.url);
   const keep = urls.filter(u => {
-    try { const x = new URL(u); return x.host === host && u !== w.url && (!w.path_filter || w.path_filter.split("|").some((f: string) => x.pathname.toLowerCase().includes(f.toLowerCase()))) && !/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(x.pathname); }
+    try { const x = new URL(u); return x.host === host && u !== w.url && (!w.path_filter || w.path_filter.split("|").some((f: string) => x.pathname.toLowerCase().includes(f.toLowerCase()))) && !JUNK.test(x.pathname) && !/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(x.pathname); }
     catch { return false; }
   }).slice(0, MAX_KIDS);
   let added = 0;
@@ -202,6 +205,11 @@ export async function checkPage(db: Db, id: number, deps: Deps): Promise<Outcome
     return "skipped";
   }
   if (!deps.llm) throw new Error("GEMINI_API_KEY is not set, so pages cannot be read");
+  const skip = notProgrammeReason(text);
+  if (skip) {
+    await db.query(`update watch_pages set content_hash = $2, last_checked_at = $3, extracted_at = $3, fail_count = 0, last_error = $4, status = 'paused' where id = $1`, [id, hash, now, skip]);
+    return "skipped";
+  }
 
   const fields = (await db.query(`select slug from fields order by slug`)).rows.map((r: any) => r.slug);
   const ex = await extractRecord(deps.llm, { url: w.url, text, school: w.school, countryIso2: w.country_iso2, sourceType: w.source_type, logo: pageLogo(page.body, page.url) }, fields);
@@ -222,7 +230,7 @@ export async function checkPage(db: Db, id: number, deps: Deps): Promise<Outcome
   }
 
   await db.query(`delete from ingestion_staging where origin = 'scraper' and status = 'pending' and source_url = $1`, [w.url]);
-  await stageRecord(db, { origin: "scraper", extracted: ex.record, raw: { url: w.url, fetchedAt: now.toISOString(), warnings: ex.warnings, text: text.slice(0, 8000) }, confidence: ex.confidence });
+  await stageRecord(db, { origin: "scraper", extracted: ex.record, raw: { url: w.url, fetchedAt: now.toISOString(), warnings: ex.warnings, uncertain: ex.uncertain ?? [], baseConfidence: ex.baseConfidence ?? null, text: text.slice(0, 8000) }, confidence: ex.confidence });
   await db.query(`${stamp} where id = $1`, [id, hash, now, null]);
   return "staged";
 }
@@ -271,6 +279,8 @@ export async function crawlerStatus(db: Db, adminId: string) {
     jobs: await one(`select status, count(*)::int n from jobs where queue = 'ingest' and type = 'check_page' group by status order by status`),
     recentErrors: await one(`select url, last_error from watch_pages where last_error is not null order by last_checked_at desc nulls last limit 5`),
     pendingReview: (await one(`select count(*)::int n from ingestion_staging where status = 'pending'`))[0].n,
+    geminiToday: await usageToday(db),
+    geminiPerDay: autoConfig.geminiPerDay,
     liveListings: (await one(`select count(*)::int n from opportunities where status = 'active'`))[0].n,
   };
 }

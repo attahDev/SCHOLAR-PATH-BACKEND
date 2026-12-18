@@ -2,6 +2,7 @@ import { connect } from "./pg.js";
 import { createApiServer } from "./api/server.js";
 import { makeSender } from "./notify/makeSender.js";
 import { makeLlm } from "./ai/gemini.js";
+import { countCalls } from "./ai/usage.js";
 import { makeStore } from "./storage/s3.js";
 import { pollLoop, nightlyLoop } from "./runner.js";
 import { autoLoop } from "./sources/auto.js";
@@ -17,7 +18,7 @@ if (process.env.BETA_PREMIUM_FREE) {
   await (db as any).query(`insert into app_flags (key, value) values ('beta_premium_free', $1::jsonb) on conflict (key) do update set value = excluded.value`, [process.env.BETA_PREMIUM_FREE === "true" ? "true" : "false"]);
 }
 const emailReady = !!(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
-const llm = makeLlm();
+const llm = countCalls(db as any, makeLlm());
 const store = makeStore();
 const mail = makeSender();
 const runJobs = process.env.RUN_JOBS === "true";

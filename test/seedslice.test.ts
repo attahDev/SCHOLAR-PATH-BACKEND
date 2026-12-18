@@ -1,3 +1,4 @@
+import { autoConfig } from "../src/sources/config.js";
 import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
@@ -26,7 +27,7 @@ check("seeding is not due once the cycle is complete", !(await seedDue(db)));
 check("every country got schools", (await q(`select count(distinct country_iso2)::int c from watch_pages`))[0].c === 5);
 const again = await seedSlice(db, null, { get, countries, group: 2, budgetMs: 0 });
 check("a finished cycle does no more work", again.added === 0 && again.finished);
-check("it is due again after a month", await seedDue(db, new Date(Date.now() + 31 * 864e5)));
+check("it is due again after the refresh period", await seedDue(db, new Date(Date.now() + (autoConfig.schoolsEveryDays + 1) * 864e5)));
 
 const r = await autoRound(db, null, { seed: false, minutes: 5 });
 check("a round queues nothing without AI but still runs", r.queued === 0 && typeof r.discovered === "number");

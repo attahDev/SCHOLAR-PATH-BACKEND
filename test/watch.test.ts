@@ -41,7 +41,8 @@ check("a made-up fee is flagged", groundingWarnings({ program: { tuitionAmount: 
 check("a real fee and date pass", groundingWarnings({ program: { tuitionAmount: 1500 }, deadlines: [{ closesOn: "2027-06-01" }] }, "Fee: €1,500. Apply by 1 June 2027").length === 0);
 check("a made-up deadline is flagged", groundingWarnings({ deadlines: [{ closesOn: "2027-09-15" }] }, "Apply by 1 June 2027").length === 1);
 
-const pageHtml = (extra = "") => `<html><body><h1>MSc Data Science</h1><p>Tuition 1,500 EUR per year. 24 months. Apply by 1 June 2027. ${extra}</p></body></html>`;
+const FILLER = "The programme teaches data engineering, statistics and machine learning through lectures, labs and a master thesis. Students work with industry partners and may study abroad in the third semester. ".repeat(3);
+const pageHtml = (extra = "") => `<html><body><h1>MSc Data Science</h1><p>Tuition 1,500 EUR per year. 24 months. Apply by 1 June 2027. ${extra}</p><p>${FILLER}</p></body></html>`;
 const rec = (over: any = {}) => JSON.stringify({ relevant: true, confidence: 0.9, record: {
   type: "program", title: "MSc Data Science", degreeLevel: "master", fieldSlug: "data-science", university: { name: "Wrong Name", countryIso2: "FR" },
   program: { durationMonths: 24, tuitionAmount: 1500, tuitionCurrency: "EUR", tuitionPeriod: "year" },
@@ -163,7 +164,7 @@ for (let i = 0; i < 4; i++) await checkPage(db, bad1, { llm, get, now: day(i) })
 check("repeated network failures mark a page failing", (await q(`select status, fail_count from watch_pages where id = $1`, [bad1]))[0].status === "failing");
 
 const lie = (await addPages(db, admin, [{ url: "https://school.example.edu/masters/fake", school: "Example University", countryIso2: "DE" }]))[0].id!;
-pages["https://school.example.edu/masters/fake"] = "<p>MSc Fake. Apply by 1 June 2027.</p>";
+pages["https://school.example.edu/masters/fake"] = `<p>MSc Fake. Apply by 1 June 2027.</p><p>${FILLER}</p>`;
 reply = rec({ program: { durationMonths: 12, tuitionAmount: 7777, tuitionCurrency: "EUR", tuitionPeriod: "year" } });
 await checkPage(db, lie, { llm, get, now: T0 });
 const lied = (await q(`select extraction_confidence c, raw_payload from ingestion_staging where source_url = 'https://school.example.edu/masters/fake'`))[0];

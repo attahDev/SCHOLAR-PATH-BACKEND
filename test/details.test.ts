@@ -82,7 +82,7 @@ check("search cards carry school, city, logo and fee", row.university === "Detai
 const dash = await api(`/dashboard`);
 check("dashboard cards carry the same", dash.body.results.length > 0 && dash.body.results.every((r: any) => "university" in r && "logo_url" in r && "tuition_amount" in r && "country" in r), JSON.stringify(dash.body.results[0]));
 
-const html = `<html><head><title>x</title></head><body><header><img class="logo" src="/brand/crest.svg" alt="Page University"></header><h1>MSc Page Data</h1><p>Tuition 4,200 EUR per year. 24 months. Apply by 1 June 2027. IELTS 6.5.</p></body></html>`;
+const html = `<html><head><title>x</title></head><body><header><img class="logo" src="/brand/crest.svg" alt="Page University"></header><h1>MSc Page Data</h1><p>Tuition 4,200 EUR per year. 24 months. Apply by 1 June 2027. IELTS 6.5.</p><p>${"The programme covers statistics, data engineering and a master thesis with an industry partner. ".repeat(5)}</p></body></html>`;
 const reply = JSON.stringify({ relevant: true, confidence: 0.9, record: { type: "program", title: "MSc Page Data", degreeLevel: "master", fieldSlug: "data-science", description: "x y z",
   university: { name: "ignored", countryIso2: "NL", website: "https://www.page.edu", admissionsUrl: "page.edu/apply" }, program: { durationMonths: 24, tuitionAmount: 4200, tuitionCurrency: "EUR", tuitionPeriod: "year", delivery: "on_campus", ects: 120 },
   requirements: [{ kind: "ielts_min", value: { overall: 6.5 } }], deadlines: [{ type: "admission", closesOn: "2027-06-01" }] } });

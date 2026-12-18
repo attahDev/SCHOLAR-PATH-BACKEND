@@ -1,7 +1,10 @@
 import type { Llm } from "../ai/gemini.js";
+import { autoConfig } from "./config.js";
+
+const MIN_TEXT = 400;
 
 export interface PageInfo { url: string; text: string; school?: string | null; countryIso2?: string | null; sourceType: string; logo?: string | null }
-export interface Extracted { relevant: boolean; record?: any; confidence: number; warnings: string[] }
+export interface Extracted { relevant: boolean; record?: any; confidence: number; warnings: string[]; uncertain?: string[]; baseConfidence?: number }
 
 const SYSTEM = (fields: string[]) => `You read one web page from a university or scholarship provider and turn it into a structured record. Reply with JSON only.
 
@@ -42,27 +45,49 @@ const strip = (v: any): any => {
   return v === null ? undefined : v;
 };
 
-export function groundingWarnings(rec: any, text: string): string[] {
-  const out: string[] = [];
+export function ungrounded(rec: any, text: string): Array<{ field: "tuition" | "funding" | "deadline"; msg: string }> {
+  const out: Array<{ field: "tuition" | "funding" | "deadline"; msg: string }> = [];
   const flat = text.replace(/[\s,.'’]/g, "");
-  const nums: Array<[string, unknown]> = [["tuition", rec.program?.tuitionAmount], ["funding amount", rec.scholarship?.amount]];
-  for (const [label, n] of nums) if (typeof n === "number" && n > 0 && !flat.includes(String(n).replace(".", ""))) out.push(`The ${label} ${n} does not appear on the page`);
+  const nums: Array<["tuition" | "funding", string, unknown]> = [["tuition", "tuition", rec.program?.tuitionAmount], ["funding", "funding amount", rec.scholarship?.amount]];
+  for (const [field, label, n] of nums) if (typeof n === "number" && n > 0 && !flat.includes(String(n).replace(".", ""))) out.push({ field, msg: `The ${label} ${n} does not appear on the page` });
   for (const d of rec.deadlines ?? []) {
     if (typeof d.closesOn !== "string") continue;
-    const [y, m, day] = d.closesOn.split("-");
-    if (!text.includes(y) || !new RegExp(`(^|\\D)0?${Number(day)}(\\D|$)`).test(text)) out.push(`The deadline ${d.closesOn} does not appear on the page`);
+    const [y, , day] = d.closesOn.split("-");
+    if (!text.includes(y) || !new RegExp(`(^|\\D)0?${Number(day)}(\\D|$)`).test(text)) out.push({ field: "deadline", msg: `The deadline ${d.closesOn} does not appear on the page` });
   }
   return out;
 }
 
+export const groundingWarnings = (rec: any, text: string): string[] => ungrounded(rec, text).map(x => x.msg);
+
+// An amount without its currency or period cannot be published. Drop the amount rather than block the whole listing.
+function dropIncompleteMoney(rec: any): void {
+  const cur = (c: unknown) => /^[A-Z]{3}$/.test(String(c ?? ""));
+  const g = rec.program;
+  if (g && g.tuitionAmount != null && (!cur(g.tuitionCurrency) || !["year", "semester", "total"].includes(g.tuitionPeriod))) { delete g.tuitionAmount; delete g.tuitionCurrency; delete g.tuitionPeriod; }
+  if (g && g.applicationFee != null && !cur(g.applicationFeeCurrency)) { delete g.applicationFee; delete g.applicationFeeCurrency; }
+  const sc = rec.scholarship;
+  if (sc && sc.amount != null && (!cur(sc.currency) || !["year", "month", "total"].includes(sc.amountPeriod))) { delete sc.amount; delete sc.currency; delete sc.amountPeriod; }
+}
+
+// Cheap check before spending an AI call. Only judges pages written mostly in Latin letters, so other scripts always go through.
+const WORDS = /master|bachelor|b\.?sc|m\.?sc|ph\.?d|doctor|degree|diploma|programm?e|curricul|ects|credit|tuition|fee|admission|scholar|bursar|studi|course|licen[cs]|maestr|mestrado|doutor|gradua|formation|diplôm|bourse|beca|laurea|magistr|semester|semestre|undergrad|postgrad|candidat|inscri|iscri|anmeld|bewerb|aplica/i;
+export function notProgrammeReason(text: string): string | null {
+  if (text.length < MIN_TEXT) return "The page has almost no text, so it was not read";
+  const latin = (text.match(/[A-Za-zÀ-ÿ]/g) ?? []).length / text.length;
+  if (latin > 0.7 && !WORDS.test(text)) return "Not a single programme or scholarship page";
+  return null;
+}
+
 export async function extractRecord(llm: Llm, page: PageInfo, fields: string[]): Promise<Extracted> {
-  const raw = await llm.gen(SYSTEM(fields), `Page address: ${page.url}\n\n${page.text.slice(0, 24000)}`, true, 4096);
+  const raw = await llm.gen(SYSTEM(fields), `Page address: ${page.url}\n\n${page.text.slice(0, autoConfig.pageChars)}`, true, 4096);
   let j: any;
   try { j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim()); }
   catch { throw new Error("The AI reply was not valid JSON"); }
   if (!j || j.relevant === false || !j.record || typeof j.record !== "object") return { relevant: false, confidence: 0, warnings: [] };
 
   const rec = strip(j.record);
+  dropIncompleteMoney(rec);
   if (Array.isArray(rec.requirements)) rec.requirements = rec.requirements.filter((r: any) => r && r.kind && r.value && typeof r.value === "object" && Object.keys(r.value).length);
   rec.source = { url: page.url, type: page.sourceType };
   if (rec.type === "program") {
@@ -74,7 +99,8 @@ export async function extractRecord(llm: Llm, page: PageInfo, fields: string[]):
   } else if (page.countryIso2) rec.countryIso2 = page.countryIso2;
   if (rec.type === "scholarship" && page.school && !rec.providerName && !rec.university?.name) rec.providerName = page.school;
 
-  const warnings = groundingWarnings(rec, page.text);
+  const found = ungrounded(rec, page.text);
+  const warnings = found.map(x => x.msg);
   const base = Math.min(1, Math.max(0, Number(j.confidence) || 0.5));
-  return { relevant: true, record: rec, confidence: Math.round(Math.max(0.05, base - 0.25 * warnings.length) * 100) / 100, warnings };
+  return { relevant: true, record: rec, confidence: Math.round(Math.max(0.05, base - 0.25 * warnings.length) * 100) / 100, warnings, uncertain: [...new Set(found.map(x => x.field))], baseConfidence: base };
 }

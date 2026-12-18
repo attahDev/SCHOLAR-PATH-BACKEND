@@ -1,9 +1,13 @@
 {
-  "excludeCountries": ["NG"],
+  "excludeCountries": [
+    "NG"
+  ],
   "schoolsPerCountry": 100,
-  "schoolsEveryDays": 30,
+  "schoolsEveryDays": 180,
   "pagesEveryDays": 14,
   "discoveryPerHour": 200,
   "programmesPerHour": 60,
-  "seedVersion": 1
+  "seedVersion": 1,
+  "geminiPerDay": 300,
+  "pageChars": 16000
 }

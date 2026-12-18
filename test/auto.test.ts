@@ -1,3 +1,4 @@
+import { autoConfig } from "../src/sources/config.js";
 import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
@@ -57,7 +58,7 @@ check("seeding is due until the current settings have been applied", await seedD
 await markSeeded(db);
 check("seeding is not due right after a run", !(await seedDue(db)));
 check("seeding is not due 10 days later", !(await seedDue(db, new Date(Date.now() + 10 * 864e5))));
-check("seeding is due again after a month", await seedDue(db, new Date(Date.now() + 31 * 864e5)));
+check("seeding is due again after the refresh period", await seedDue(db, new Date(Date.now() + (autoConfig.schoolsEveryDays + 1) * 864e5)));
 
 const rec = (title: string, over: any = {}) => ({
   type: "program", title, degreeLevel: "master", fieldSlug: "data-science",
