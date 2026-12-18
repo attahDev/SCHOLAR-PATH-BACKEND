@@ -1,0 +1,78 @@
+insert into fields (slug, name, level) values
+  ('engineering','Engineering',1),
+  ('medicine-health','Medicine and Health',1),
+  ('law','Law',1),
+  ('education','Education',1),
+  ('social-sciences','Social Sciences',1),
+  ('arts-humanities','Arts and Humanities',1),
+  ('natural-sciences','Natural Sciences',1),
+  ('architecture-design','Architecture and Design',1),
+  ('media-communication','Media and Communication',1),
+  ('public-policy','Public Policy and Development',1)
+on conflict (slug) do nothing;
+
+insert into fields (slug, name, parent_id, level)
+select v.slug, v.name, p.id, 2
+from (values
+  ('civil-engineering','Civil Engineering','engineering'),
+  ('mechanical-engineering','Mechanical Engineering','engineering'),
+  ('electrical-engineering','Electrical Engineering','engineering'),
+  ('chemical-engineering','Chemical Engineering','engineering'),
+  ('petroleum-engineering','Petroleum Engineering','engineering'),
+  ('renewable-energy','Renewable Energy','engineering'),
+  ('mechatronics','Mechatronics','engineering'),
+  ('medicine','Medicine','medicine-health'),
+  ('nursing','Nursing','medicine-health'),
+  ('pharmacy','Pharmacy','medicine-health'),
+  ('public-health','Public Health','medicine-health'),
+  ('dentistry','Dentistry','medicine-health'),
+  ('nutrition','Nutrition','medicine-health'),
+  ('biomedical-science','Biomedical Science','medicine-health'),
+  ('veterinary-medicine','Veterinary Medicine','medicine-health'),
+  ('international-law','International Law','law'),
+  ('commercial-law','Commercial Law','law'),
+  ('human-rights-law','Human Rights Law','law'),
+  ('educational-technology','Educational Technology','education'),
+  ('educational-leadership','Educational Leadership','education'),
+  ('psychology','Psychology','social-sciences'),
+  ('sociology','Sociology','social-sciences'),
+  ('political-science','Political Science','social-sciences'),
+  ('international-relations','International Relations','social-sciences'),
+  ('geography','Geography','social-sciences'),
+  ('history','History','arts-humanities'),
+  ('philosophy','Philosophy','arts-humanities'),
+  ('linguistics','Linguistics','arts-humanities'),
+  ('literature','Literature','arts-humanities'),
+  ('physics','Physics','natural-sciences'),
+  ('chemistry','Chemistry','natural-sciences'),
+  ('biology','Biology','natural-sciences'),
+  ('biotechnology','Biotechnology','natural-sciences'),
+  ('geology','Geology','natural-sciences'),
+  ('marine-science','Marine Science','natural-sciences'),
+  ('architecture','Architecture','architecture-design'),
+  ('urban-planning','Urban Planning','architecture-design'),
+  ('graphic-design','Graphic Design','architecture-design'),
+  ('journalism','Journalism','media-communication'),
+  ('film-media','Film and Media','media-communication'),
+  ('development-studies','Development Studies','public-policy'),
+  ('public-administration','Public Administration','public-policy'),
+  ('finance','Finance','business'),
+  ('accounting','Accounting','business'),
+  ('marketing','Marketing','business'),
+  ('supply-chain','Supply Chain Management','business'),
+  ('entrepreneurship','Entrepreneurship','business'),
+  ('human-resources','Human Resources','business'),
+  ('forestry','Forestry','agriculture'),
+  ('fisheries','Fisheries and Aquaculture','agriculture'),
+  ('soil-science','Soil Science','agriculture'),
+  ('applied-mathematics','Applied Mathematics','mathematics-statistics'),
+  ('actuarial-science','Actuarial Science','mathematics-statistics')
+) v(slug,name,parent) join fields p on p.slug = v.parent
+on conflict (slug) do nothing;
+
+alter table universities
+  add column state text,
+  add column ownership text check (ownership in ('federal','state','private','public')),
+  add column tier smallint check (tier between 1 and 3),
+  add column hidden_gem boolean not null default false;
+create index universities_state_idx on universities(country_id, state);

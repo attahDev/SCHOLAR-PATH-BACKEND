@@ -1,0 +1,150 @@
+[
+ {
+  "state": "Benue",
+  "zone": "north-central"
+ },
+ {
+  "state": "Kogi",
+  "zone": "north-central"
+ },
+ {
+  "state": "Kwara",
+  "zone": "north-central"
+ },
+ {
+  "state": "Nasarawa",
+  "zone": "north-central"
+ },
+ {
+  "state": "Niger",
+  "zone": "north-central"
+ },
+ {
+  "state": "Plateau",
+  "zone": "north-central"
+ },
+ {
+  "state": "Adamawa",
+  "zone": "north-east"
+ },
+ {
+  "state": "Bauchi",
+  "zone": "north-east"
+ },
+ {
+  "state": "Borno",
+  "zone": "north-east"
+ },
+ {
+  "state": "Gombe",
+  "zone": "north-east"
+ },
+ {
+  "state": "Taraba",
+  "zone": "north-east"
+ },
+ {
+  "state": "Yobe",
+  "zone": "north-east"
+ },
+ {
+  "state": "Jigawa",
+  "zone": "north-west"
+ },
+ {
+  "state": "Kaduna",
+  "zone": "north-west"
+ },
+ {
+  "state": "Kano",
+  "zone": "north-west"
+ },
+ {
+  "state": "Katsina",
+  "zone": "north-west"
+ },
+ {
+  "state": "Kebbi",
+  "zone": "north-west"
+ },
+ {
+  "state": "Sokoto",
+  "zone": "north-west"
+ },
+ {
+  "state": "Zamfara",
+  "zone": "north-west"
+ },
+ {
+  "state": "Abia",
+  "zone": "south-east"
+ },
+ {
+  "state": "Anambra",
+  "zone": "south-east"
+ },
+ {
+  "state": "Ebonyi",
+  "zone": "south-east"
+ },
+ {
+  "state": "Enugu",
+  "zone": "south-east"
+ },
+ {
+  "state": "Imo",
+  "zone": "south-east"
+ },
+ {
+  "state": "Akwa Ibom",
+  "zone": "south-south"
+ },
+ {
+  "state": "Bayelsa",
+  "zone": "south-south"
+ },
+ {
+  "state": "Cross River",
+  "zone": "south-south"
+ },
+ {
+  "state": "Delta",
+  "zone": "south-south"
+ },
+ {
+  "state": "Edo",
+  "zone": "south-south"
+ },
+ {
+  "state": "Rivers",
+  "zone": "south-south"
+ },
+ {
+  "state": "Ekiti",
+  "zone": "south-west"
+ },
+ {
+  "state": "Lagos",
+  "zone": "south-west"
+ },
+ {
+  "state": "Ogun",
+  "zone": "south-west"
+ },
+ {
+  "state": "Ondo",
+  "zone": "south-west"
+ },
+ {
+  "state": "Osun",
+  "zone": "south-west"
+ },
+ {
+  "state": "Oyo",
+  "zone": "south-west"
+ },
+ {
+  "state": "FCT Abuja",
+  "zone": "north-central"
+ }
+]
