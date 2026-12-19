@@ -80,7 +80,7 @@ export function notProgrammeReason(text: string): string | null {
 }
 
 export async function extractRecord(llm: Llm, page: PageInfo, fields: string[]): Promise<Extracted> {
-  const raw = await llm.gen(SYSTEM(fields), `Page address: ${page.url}\n\n${page.text.slice(0, autoConfig.pageChars)}`, true, 4096);
+  const raw = await llm.gen(SYSTEM(fields), `Page address: ${page.url}\n\n${page.text.slice(0, autoConfig.pageChars)}`, true, 2500);
   let j: any;
   try { j = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim()); }
   catch { throw new Error("The AI reply was not valid JSON"); }

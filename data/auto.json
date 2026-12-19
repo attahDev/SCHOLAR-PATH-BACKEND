@@ -6,8 +6,10 @@
   "schoolsEveryDays": 180,
   "pagesEveryDays": 14,
   "discoveryPerHour": 200,
-  "programmesPerHour": 300,
+  "programmesPerHour": 2,
   "seedVersion": 1,
-  "aiPerDay": 3000,
-  "pageChars": 16000
+  "aiPerDay": 35,
+  "pageChars": 8000,
+  "aiGapSeconds": 60,
+  "labelSchools": false
 }

@@ -171,7 +171,7 @@ export async function seedSlice(db: Db, llm: Llm | null, o: { budgetMs?: number;
   if (p.completedAt) return { added: 0, done: p.done.length, total: p.total, finished: true };
   const all = o.countries ?? await targetCountries(db);
   p.total = all.length;
-  const aiOk = llm && (await aiLeft(db, autoConfig.aiPerDay)) > 0 ? llm : null;
+  const aiOk = llm && autoConfig.labelSchools && (await aiLeft(db, autoConfig.aiPerDay)) > 0 ? llm : null;
   const list: any[] = await (o.get ?? (() => getJson(LIST)))();
   const get = async () => list;
   const end = Date.now() + (o.budgetMs ?? 180000);

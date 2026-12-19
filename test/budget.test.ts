@@ -5,7 +5,10 @@ import { stageRecord } from "../src/catalog/staging.js";
 import { autoPublish, labelSchools } from "../src/sources/auto.js";
 import { extractRecord, notProgrammeReason } from "../src/sources/extract.js";
 import { JUNK } from "../src/sources/watch.js";
-import { countCalls, aiLeft, usageToday } from "../src/ai/usage.js";
+import { countCalls, aiLeft, usageToday, paced } from "../src/ai/usage.js";
+import { Groq } from "../src/ai/groq.js";
+import { AiError } from "../src/ai/types.js";
+import { seedSlice } from "../src/sources/auto.js";
 
 let bad = 0, total = 0;
 const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) bad++; console.log((ok ? "pass " : "FAIL ") + name + (ok ? "" : "  " + detail)); };
@@ -64,6 +67,30 @@ check("calls are counted", (await usageToday(db)) === 2);
 check("the cap leaves what is unused", (await aiLeft(db, 10)) === 8);
 check("a cap of 0 means no limit", (await aiLeft(db, 0)) > 1e9);
 check("an exhausted cap leaves nothing", (await aiLeft(db, 2)) === 0);
+
+// Free-plan behaviour: pacing, rate-limit replies, daily limit
+const t0 = Date.now(); let stamps: number[] = [];
+const slow = paced({ gen: async () => { stamps.push(Date.now() - t0); return "ok"; } }, 80)!;
+await Promise.all([slow.gen("s", "t"), slow.gen("s", "t"), slow.gen("s", "t")]);
+check("calls are spaced by the minimum gap", stamps[1] - stamps[0] >= 70 && stamps[2] - stamps[1] >= 70, JSON.stringify(stamps));
+check("no gap means no pacing", paced({ gen: async () => "x" }, 0)!.gen !== slow.gen);
+
+const realFetch = globalThis.fetch;
+let tries = 0;
+globalThis.fetch = (async () => { tries++; return tries === 1 ? new Response("slow down", { status: 429, headers: { "retry-after": "1" } }) : new Response(JSON.stringify({ choices: [{ message: { content: "fine" } }] }), { status: 200 }); }) as any;
+check("a short rate limit is waited out and retried once", (await new Groq("k").gen("s", "t")) === "fine" && tries === 2);
+globalThis.fetch = (async () => new Response("Rate limit reached on tokens per day (TPD): Limit 200000", { status: 429, headers: { "retry-after": "7000" } })) as any;
+const dayErr = await new Groq("k").gen("s", "t").then(() => null, (e: any) => e);
+check("a daily limit is reported as such", dayErr instanceof AiError && dayErr.code === "DAILY_LIMIT", String(dayErr));
+globalThis.fetch = realFetch;
+
+let labelCalls = 0;
+await seedSlice(db, { gen: async () => { labelCalls++; return "[]"; } } as any, { get: async () => [{ n: "Alpha University", c: "DE", u: "https://alpha.example.de" }], countries: ["DE"], budgetMs: 2000 });
+check("school labelling is off by default, so seeding makes no AI calls", labelCalls === 0);
+
+const limited = countCalls(db, { gen: async () => { throw new AiError("DAILY_LIMIT", "used up"); } })!;
+await limited.gen("s", "t").catch(() => {});
+check("after the provider's daily limit, no more reads are queued today", (await aiLeft(db, 1000)) === 0);
 
 console.log(`\n${total - bad}/${total} passed`);
 if (bad) process.exit(1);

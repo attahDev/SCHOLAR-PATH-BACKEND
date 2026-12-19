@@ -130,3 +130,17 @@ Both are hidden in the app until their settings exist, so launch without them if
 ## Adding a separate worker later
 
 If you outgrow one service, create a Render background worker with start command `npx tsx src/worker.ts`, give it `DATABASE_URL`, `BREVO_API_KEY` and `EMAIL_FROM`, and set `RUN_JOBS` to `false` on the web service.
+
+## AI limits and the crawler
+
+The crawler's speed is set in `data/auto.json`. The defaults suit Groq's free plan, which allows about 8,000 tokens a minute and 200,000 tokens a day per model. One page read uses roughly 5,000 tokens, so the free plan covers about 40 reads a day.
+
+| Setting | Free plan (default) | Paid plan |
+|---|---|---|
+| `programmesPerHour` | 2 | 300 |
+| `aiPerDay` (0 = no limit) | 35 | 3000 |
+| `pageChars` | 8000 | 16000 |
+| `aiGapSeconds` (pause between reads) | 60 | 0 |
+| `labelSchools` | false | true |
+
+The crawler page shows how many reads have been used today. If Groq says the day's allowance is used up, the crawler stops reading until the next day.
