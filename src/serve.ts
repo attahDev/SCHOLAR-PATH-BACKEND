@@ -1,7 +1,7 @@
 import { connect } from "./pg.js";
 import { createApiServer } from "./api/server.js";
 import { makeSender } from "./notify/makeSender.js";
-import { makeLlm } from "./ai/gemini.js";
+import { makeLlm } from "./ai/llm.js";
 import { countCalls } from "./ai/usage.js";
 import { makeStore } from "./storage/s3.js";
 import { pollLoop, nightlyLoop } from "./runner.js";

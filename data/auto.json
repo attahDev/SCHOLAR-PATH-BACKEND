@@ -8,6 +8,6 @@
   "discoveryPerHour": 200,
   "programmesPerHour": 60,
   "seedVersion": 1,
-  "geminiPerDay": 300,
+  "aiPerDay": 300,
   "pageChars": 16000
 }

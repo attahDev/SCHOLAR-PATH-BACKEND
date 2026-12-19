@@ -1,6 +1,6 @@
 import { route, ok, body, type Route } from "./routing.js";
 import { ask, parse } from "../ai/advisor.js";
-import { AiError, type Llm } from "../ai/gemini.js";
+import { AiError, type Llm } from "../ai/types.js";
 
 const need = (l: Llm | null): Llm => {
   if (!l) throw new AiError("NOT_CONFIGURED", "The AI advisor isn't set up yet");

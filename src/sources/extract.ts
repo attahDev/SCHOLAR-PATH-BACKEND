@@ -1,4 +1,4 @@
-import type { Llm } from "../ai/gemini.js";
+import type { Llm } from "../ai/types.js";
 import { autoConfig } from "./config.js";
 
 const MIN_TEXT = 400;

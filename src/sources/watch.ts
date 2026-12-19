@@ -1,5 +1,5 @@
 import type { Db } from "../db.js";
-import type { Llm } from "../ai/gemini.js";
+import type { Llm } from "../ai/types.js";
 import { enqueue } from "../jobs.js";
 import { stageRecord } from "../catalog/staging.js";
 import { refreshStatus } from "../catalog/verification.js";
@@ -7,6 +7,7 @@ import { assertAdmin, audit, CatalogError } from "../catalog/common.js";
 import { FetchError, politeGet, htmlToText, pageLinks, sitemapLinks, hashText, pageLogo, type Page } from "./fetch.js";
 import { extractRecord, notProgrammeReason } from "./extract.js";
 import { usageToday } from "../ai/usage.js";
+import { aiProvider } from "../ai/llm.js";
 
 export const JUNK = /(^|\/)(news|newsroom|blog|events?|press|media|careers?|jobs|alumni|donat\w*|shop|login|contact|privacy|cookies?|gallery|photos?|videos?|calendar|staff|people|stories|tenders?)(\/|$|-)|televis/i;
 import { autoConfig } from "./config.js";
@@ -204,7 +205,7 @@ export async function checkPage(db: Db, id: number, deps: Deps): Promise<Outcome
     await db.query(`update watch_pages set last_checked_at = $2 where id = $1`, [id, now]);
     return "skipped";
   }
-  if (!deps.llm) throw new Error("GEMINI_API_KEY is not set, so pages cannot be read");
+  if (!deps.llm) throw new Error("GROQ_API_KEY is not set, so pages cannot be read");
   const skip = notProgrammeReason(text);
   if (skip) {
     await db.query(`update watch_pages set content_hash = $2, last_checked_at = $3, extracted_at = $3, fail_count = 0, last_error = $4, status = 'paused' where id = $1`, [id, hash, now, skip]);
@@ -271,7 +272,8 @@ export async function crawlerStatus(db: Db, adminId: string) {
   await assertAdmin(db, adminId);
   const one = async (sql: string) => (await db.query(sql)).rows;
   return {
-    geminiConfigured: !!process.env.GEMINI_API_KEY,
+    aiConfigured: aiProvider() !== null,
+    aiProvider: aiProvider(),
     lastRound: (await one(`select value from app_flags where key = 'auto_last_round'`))[0]?.value ?? null,
     seedApplied: (await one(`select value from app_flags where key = 'auto_seed_version'`))[0]?.value ?? null,
     seedProgress: seedProgress((await one(`select value from app_flags where key = 'auto_seed_progress'`))[0]?.value ?? null),
@@ -279,8 +281,8 @@ export async function crawlerStatus(db: Db, adminId: string) {
     jobs: await one(`select status, count(*)::int n from jobs where queue = 'ingest' and type = 'check_page' group by status order by status`),
     recentErrors: await one(`select url, last_error from watch_pages where last_error is not null order by last_checked_at desc nulls last limit 5`),
     pendingReview: (await one(`select count(*)::int n from ingestion_staging where status = 'pending'`))[0].n,
-    geminiToday: await usageToday(db),
-    geminiPerDay: autoConfig.geminiPerDay,
+    aiToday: await usageToday(db),
+    aiPerDay: autoConfig.aiPerDay,
     liveListings: (await one(`select count(*)::int n from opportunities where status = 'active'`))[0].n,
   };
 }

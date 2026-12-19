@@ -5,7 +5,10 @@ import { createApiServer } from "../src/api/server.js";
 import { register } from "../src/auth/service.js";
 import { stageRecord, publishStaged } from "../src/catalog/staging.js";
 import { activate } from "../src/catalog/lifecycle.js";
-import { Gemini, AiError, type Llm } from "../src/ai/gemini.js";
+import { Gemini } from "../src/ai/gemini.js";
+import { AiError, type Llm } from "../src/ai/types.js";
+import { Groq } from "../src/ai/groq.js";
+import { aiProvider } from "../src/ai/llm.js";
 
 let bad = 0, total = 0;
 const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) bad++; console.log((ok ? "pass " : "FAIL ") + name + (ok ? "" : "  " + detail)); };
@@ -100,6 +103,33 @@ check("gemini thought parts dropped", out === "Hello there");
 globalThis.fetch = (async () => new Response("nope", { status: 500 })) as any;
 check("gemini http error becomes AiError", await g.gen("s", "t").then(() => false, (e: any) => e instanceof AiError && e.code === "PROVIDER_ERROR"));
 globalThis.fetch = real;
+
+// Groq
+globalThis.fetch = (async (url: any, init: any) => { seen = { url: String(url), init }; return new Response(JSON.stringify({ choices: [{ message: { content: " {\"ok\":true} " } }] }), { status: 200 }); }) as any;
+const gq = new Groq("gk-1", "openai/gpt-oss-20b");
+const gout = await gq.gen("sys", "hi", true, 500);
+const gsent = JSON.parse(seen.init.body);
+check("groq posts to the chat completions endpoint", seen.url === "https://api.groq.com/openai/v1/chat/completions");
+check("groq key goes in a bearer header, not the url", seen.init.headers.authorization === "Bearer gk-1" && !seen.url.includes("gk-1"));
+check("groq sends the system and user messages", gsent.messages[0].role === "system" && gsent.messages[0].content === "sys" && gsent.messages[1].content === "hi" && gsent.model === "openai/gpt-oss-20b");
+check("groq json mode and token limit set", gsent.response_format.type === "json_object" && gsent.max_completion_tokens === 500);
+check("groq keeps gpt-oss thinking short", gsent.reasoning_effort === "low");
+check("groq reply is trimmed", gout === '{"ok":true}');
+await new Groq("k", "other/model").gen("s", "t");
+check("reasoning effort is only sent to gpt-oss models", !("reasoning_effort" in JSON.parse(seen.init.body)) && !("response_format" in JSON.parse(seen.init.body)));
+globalThis.fetch = (async () => new Response("slow down", { status: 429 })) as any;
+check("groq http error becomes AiError", await gq.gen("s", "t").then(() => false, (e: any) => e instanceof AiError && e.code === "PROVIDER_ERROR" && /429/.test(e.message)));
+globalThis.fetch = (async () => new Response(JSON.stringify({ choices: [{ message: { content: "" } }] }), { status: 200 })) as any;
+check("groq empty reply becomes AiError", await gq.gen("s", "t").then(() => false, (e: any) => e instanceof AiError));
+globalThis.fetch = real;
+const keep = { g: process.env.GROQ_API_KEY, m: process.env.GEMINI_API_KEY };
+delete process.env.GROQ_API_KEY; delete process.env.GEMINI_API_KEY;
+check("no keys means no provider", aiProvider() === null);
+process.env.GEMINI_API_KEY = "x"; check("a Gemini key alone still works", aiProvider() === "gemini");
+process.env.GROQ_API_KEY = "y"; check("Groq wins when both are set", aiProvider() === "groq");
+if (keep.g === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = keep.g;
+if (keep.m === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = keep.m;
+
 
 srv.close(); off.close();
 console.log(`${total - bad}/${total} passed`);

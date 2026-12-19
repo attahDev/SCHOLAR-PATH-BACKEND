@@ -1,6 +1,5 @@
-export class AiError extends Error { constructor(public code: string, message: string) { super(message); } }
-
-export interface Llm { gen(sys: string, text: string, json?: boolean, max?: number): Promise<string> }
+import { AiError, type Llm } from "./types.js";
+export { AiError, type Llm } from "./types.js";
 
 export class Gemini implements Llm {
   constructor(private key: string, private model = "gemini-3.7-flash") {}
@@ -23,10 +22,4 @@ export class Gemini implements Llm {
     if (!out) throw new AiError("PROVIDER_ERROR", "Empty response from Gemini");
     return out;
   }
-}
-
-export function makeLlm(): Llm | null {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) { console.warn("GEMINI_API_KEY not set: the AI advisor is off"); return null; }
-  return new Gemini(key, process.env.GEMINI_MODEL || undefined);
 }

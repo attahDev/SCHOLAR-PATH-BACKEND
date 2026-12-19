@@ -1,6 +1,6 @@
 import { connect } from "./pg.js";
 import { makeSender } from "./notify/makeSender.js";
-import { makeLlm } from "./ai/gemini.js";
+import { makeLlm } from "./ai/llm.js";
 import { countCalls } from "./ai/usage.js";
 import { pollLoop, nightlyLoop } from "./runner.js";
 import { autoLoop } from "./sources/auto.js";

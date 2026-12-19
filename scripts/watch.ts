@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { addPages, queueDue, checkPage } from "../src/sources/watch.js";
-import { makeLlm } from "../src/ai/gemini.js";
+import { makeLlm } from "../src/ai/llm.js";
 
 const [cmd, ...args] = process.argv.slice(2);
 const usage = `Usage:

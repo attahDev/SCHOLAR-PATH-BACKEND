@@ -2,10 +2,10 @@ import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
 import { stageRecord } from "../src/catalog/staging.js";
-import { autoPublish } from "../src/sources/auto.js";
+import { autoPublish, labelSchools } from "../src/sources/auto.js";
 import { extractRecord, notProgrammeReason } from "../src/sources/extract.js";
 import { JUNK } from "../src/sources/watch.js";
-import { countCalls, geminiLeft, usageToday } from "../src/ai/usage.js";
+import { countCalls, aiLeft, usageToday } from "../src/ai/usage.js";
 
 let bad = 0, total = 0;
 const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) bad++; console.log((ok ? "pass " : "FAIL ") + name + (ok ? "" : "  " + detail)); };
@@ -51,12 +51,18 @@ check("the uncertain fields are flagged", notes.map(n => n.field_name).join() ==
 check("the listing shows as needing confirmation", (await q(`select verification_status from opportunities where id = $1`, [u.opportunity_id]))[0].verification_status === "needs_verification");
 check("a listing the AI was unsure about overall still waits", (await st(vague.id)).status === "pending");
 
+// JSON mode returns an object, so school labels may arrive wrapped in one
+const wrapped = await labelSchools({ gen: async () => JSON.stringify({ schools: [{ i: 0, state: "Bavaria", tier: 1 }] }) } as any, "DE", ["TU Munich"]);
+check("school labels wrapped in an object are still read", wrapped.get(0)?.state === "Bavaria" && wrapped.get(0)?.tier === 1);
+const bare = await labelSchools({ gen: async () => JSON.stringify([{ i: 0, state: "Hesse", tier: 2 }]) } as any, "DE", ["Uni Frankfurt"]);
+check("school labels as a plain list are still read", bare.get(0)?.state === "Hesse");
+
 // Daily budget
 const counted = countCalls(db, { gen: async () => "ok" })!;
 await counted.gen("s", "t"); await counted.gen("s", "t");
 check("calls are counted", (await usageToday(db)) === 2);
-check("the cap leaves what is unused", (await geminiLeft(db, 10)) === 8);
-check("an exhausted cap leaves nothing", (await geminiLeft(db, 2)) === 0);
+check("the cap leaves what is unused", (await aiLeft(db, 10)) === 8);
+check("an exhausted cap leaves nothing", (await aiLeft(db, 2)) === 0);
 
 console.log(`\n${total - bad}/${total} passed`);
 if (bad) process.exit(1);

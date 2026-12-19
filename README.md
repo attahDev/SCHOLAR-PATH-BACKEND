@@ -118,7 +118,7 @@ admin review screen for it), the student profile module, the matching/decision e
 opportunities and saved searches with alerts, the application tracker with readiness scoring,
 side-by-side comparison, a thin HTTP API with password authentication and password reset, the
 notification system, Paystack billing, user problem reports, product metrics events, document
-upload through S3-compatible storage, and a Gemini-backed advisor.
+upload through S3-compatible storage, and a Groq-backed advisor and school-page reader.
 
 Not built yet: Google sign-in (the `auth_provider` column already anticipates it), WhatsApp delivery,
 the data-quality metrics from the spec (verification rate, stale rate), and real catalog data.
@@ -155,7 +155,7 @@ The web service's build step runs `npm run migrate` automatically, so schema cha
 | web | `INVITE_ONLY`, `BETA_PREMIUM_FREE`, `RUN_JOBS` | Invite-only sign-up, free Premium limits during the beta, and running the background jobs inside the web service |
 | web | `PAYSTACK_SECRET_KEY`, `CHECKOUT_RETURN_URL` | Billing |
 | web, worker | `BREVO_API_KEY`, `EMAIL_FROM` | Email through Brevo. Without them nothing is delivered and a warning is logged |
-| web | `GEMINI_API_KEY`, `GEMINI_MODEL` | Advisor. Model defaults to `gemini-3.7-flash`. Without a key the advisor routes return 503 |
+| web | `GROQ_API_KEY`, `GROQ_MODEL` | Advisor and the crawler's page reading. Model defaults to `openai/gpt-oss-120b` (`openai/gpt-oss-20b` is cheaper). Without a key the advisor routes return 503 and the crawler cannot read programme pages. `GEMINI_API_KEY` still works as a fallback when no Groq key is set |
 | web | `S3_ENDPOINT`, `S3_BUCKET`, `S3_KEY`, `S3_SECRET`, `S3_REGION` | Document storage (R2 or S3). `S3_ENDPOINT` is the host only. The bucket needs a CORS rule allowing PUT from the frontend origin. Without these, upload routes return 503 |
 
 **Still needed before this is a real deployment, not just a reachable one:** real catalog data,

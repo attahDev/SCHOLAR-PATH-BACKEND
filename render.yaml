@@ -25,9 +25,9 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
-      - key: GEMINI_API_KEY
+      - key: GROQ_API_KEY
         sync: false
-      - key: GEMINI_MODEL
+      - key: GROQ_MODEL
         sync: false
       - key: S3_ENDPOINT
         sync: false

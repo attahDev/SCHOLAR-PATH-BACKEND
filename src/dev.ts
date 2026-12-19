@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "./migrate.js";
 import { createApiServer } from "./api/server.js";
-import { makeLlm } from "./ai/gemini.js";
+import { makeLlm } from "./ai/llm.js";
 import { register } from "./auth/service.js";
 import { stageRecord, publishStaged } from "./catalog/staging.js";
 import { activate } from "./catalog/lifecycle.js";

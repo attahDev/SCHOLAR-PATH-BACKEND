@@ -2,7 +2,7 @@ import type { Db } from "../db.js";
 import { usage, consume } from "../entitlements.js";
 import { computeDecision } from "../decision/engine.js";
 import { AppsError } from "../apps/common.js";
-import { AiError, type Llm } from "./gemini.js";
+import { AiError, type Llm } from "./types.js";
 
 const KEY = "ai_questions";
 const DEGREES = ["bachelor", "master", "phd", "research", "other"];

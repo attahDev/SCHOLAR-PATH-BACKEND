@@ -177,7 +177,7 @@ check("paused, blocked and failing pages are left alone", (await q(`select count
 
 let noLlm = "";
 try { await checkPage(db, (await addPages(db, admin, [{ url: "https://school.example.edu/masters/x1" }]))[0].id!, { llm: null, get: async (u: string) => ({ url: u, type: "text/html", body: "<p>hello</p>" }), now: T0 }); } catch (e: any) { noLlm = e.message; }
-check("reading programme pages needs the AI key", /GEMINI_API_KEY/.test(noLlm));
+check("reading programme pages needs the AI key", /GROQ_API_KEY/.test(noLlm));
 
 console.log(`${total - bad}/${total} passed`);
 process.exit(bad ? 1 : 0);

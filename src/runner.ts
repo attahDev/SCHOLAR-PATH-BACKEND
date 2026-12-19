@@ -4,7 +4,7 @@ import { recomputeUser, recomputeOpportunity, catchUp } from "./decision/engine.
 import { onDecisionsUpdated, runNightly } from "./notify/worker.js";
 import { newMatchAlerts, searchAlerts } from "./notify/triggers.js";
 import type { Sender } from "./notify/sender.js";
-import type { Llm } from "./ai/gemini.js";
+import type { Llm } from "./ai/types.js";
 import { checkPage } from "./sources/watch.js";
 
 const QUEUES: Queue[] = ["decision", "ingest", "verify", "notify", "digest", "export"];

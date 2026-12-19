@@ -4,9 +4,9 @@ import { activate } from "../catalog/lifecycle.js";
 import { CatalogError } from "../catalog/common.js";
 import { queueDue } from "./watch.js";
 import { refreshStatus } from "../catalog/verification.js";
-import { geminiLeft } from "../ai/usage.js";
+import { aiLeft } from "../ai/usage.js";
 import { autoConfig } from "./config.js";
-import type { Llm } from "../ai/gemini.js";
+import type { Llm } from "../ai/types.js";
 
 const LIST = "https://raw.githubusercontent.com/Hipo/university-domains-list/master/world_universities_and_domains.json";
 const FILTER = "master|program|course|degree|scholar|study|admission";
@@ -42,7 +42,8 @@ export async function labelSchools(llm: Llm, country: string, names: string[]): 
     const chunk = names.slice(from, from + 120);
     try {
       const raw = await llm.gen(LABEL, `Country: ${country}\n${chunk.map((n, i) => `${i}. ${n}`).join("\n")}`, true, 8192);
-      const arr = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+      const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim());
+      const arr = Array.isArray(parsed) ? parsed : Object.values(parsed ?? {}).find(Array.isArray) ?? [];
       for (const x of Array.isArray(arr) ? arr : []) {
         const i = Number(x?.i);
         if (!Number.isInteger(i) || i < 0 || i >= chunk.length) continue;
@@ -170,7 +171,7 @@ export async function seedSlice(db: Db, llm: Llm | null, o: { budgetMs?: number;
   if (p.completedAt) return { added: 0, done: p.done.length, total: p.total, finished: true };
   const all = o.countries ?? await targetCountries(db);
   p.total = all.length;
-  const aiOk = llm && (await geminiLeft(db, autoConfig.geminiPerDay)) > 0 ? llm : null;
+  const aiOk = llm && (await aiLeft(db, autoConfig.aiPerDay)) > 0 ? llm : null;
   const list: any[] = await (o.get ?? (() => getJson(LIST)))();
   const get = async () => list;
   const end = Date.now() + (o.budgetMs ?? 180000);
@@ -199,10 +200,10 @@ export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean; mi
   const share = (n: number) => Math.max(1, Math.ceil(n * (o.minutes ?? 60) / 60));
   const lane = (n: number, l: "discover" | "read") => queueDue(db, new Date(), share(n), l).catch(e => { console.error("Queueing pages failed:", e?.message); return 0; });
   const discovered = await lane(autoConfig.discoveryPerHour, "discover");
-  const left = llm ? await geminiLeft(db, autoConfig.geminiPerDay) : 0;
+  const left = llm ? await aiLeft(db, autoConfig.aiPerDay) : 0;
   const queued = llm ? await queueDue(db, new Date(), Math.min(share(autoConfig.programmesPerHour), left), "read").catch(e => { console.error("Queueing pages failed:", e?.message); return 0; }) : 0;
   const pub = process.env.AUTO_PUBLISH === "false" ? { published: 0, skipped: 0, waiting: 0 } : await autoPublish(db);
-  return { seeded, seedDone, seedTotal, discovered, queued, geminiLeft: left, ...pub };
+  return { seeded, seedDone, seedTotal, discovered, queued, aiLeft: left, ...pub };
 }
 
 export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {

@@ -5,7 +5,7 @@ One API on Render (it also runs the background jobs), the database on Neon, the 
 ## What you need first
 
 - GitHub access to both repos, and a domain you control if you want your own address and your own sender email.
-- Accounts: Neon, Render, Vercel and Brevo. Optional: Google AI Studio (Gemini key) and Cloudflare R2 or AWS S3 (document uploads).
+- Accounts: Neon, Render, Vercel and Brevo. Optional: Groq (AI key) and Cloudflare R2 or AWS S3 (document uploads).
 - Costs: the Render web service must be the paid Starter plan, about $7 a month, because free web services go to sleep after 15 minutes idle and the background jobs would stop with them. Render has no free background workers either, which is why the jobs run inside the web service here. Check the current free-plan limits and terms for Neon, Vercel and Brevo before you launch; in particular Vercel's free plan is meant for non-commercial use.
 
 ## Step 0. Put the code on GitHub
@@ -86,8 +86,8 @@ DATABASE_URL='your-neon-string' npx tsx scripts/create-admin.ts you@yourdomain.c
 | `BETA_MAX` | Preset to `50` | Most accounts the beta allows. Raise it to let in the next group, or set it to `0` to close sign-up. |
 | `BETA_PREMIUM_FREE` | Preset to `true` | Every user gets Premium limits for free while billing is off. |
 | `RUN_JOBS` | Preset to `true` | Runs matching, alerts and the nightly digest inside this service. Leave it on, or matches never update. |
-| `GEMINI_API_KEY` | Optional | Turns on the AI features. Without it they are hidden. All AI in the product is Gemini. |
-| `GEMINI_MODEL` | Optional | Defaults to `gemini-3.7-flash`. |
+| `GROQ_API_KEY` | Optional | Turns on the AI features and lets the crawler read programme pages. Without it they are hidden. All AI in the product is Groq. An old `GEMINI_API_KEY` still works if no Groq key is set. |
+| `GROQ_MODEL` | Optional | Defaults to `openai/gpt-oss-120b`. Use `openai/gpt-oss-20b` to spend less. |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_KEY`, `S3_SECRET` | Optional | Turn on document upload. `S3_ENDPOINT` is the host only. `S3_REGION` is optional and defaults to `auto`. |
 | `PAYSTACK_SECRET_KEY`, `CHECKOUT_RETURN_URL` | Leave empty | Billing stays off until you set these. |
 
@@ -105,7 +105,7 @@ Render sets `PORT` itself. Do not set it.
 
 Both are hidden in the app until their settings exist, so launch without them if you like.
 
-- **AI:** get a key from Google AI Studio and set `GEMINI_API_KEY`. Restart is automatic.
+- **AI:** get a key from console.groq.com/keys and set `GROQ_API_KEY`. Restart is automatic.
 - **Documents:** create a bucket, set the four `S3_` variables, and add a CORS rule so browsers can upload:
   `[{"AllowedOrigins":["https://your-site"],"AllowedMethods":["PUT"],"AllowedHeaders":["content-type"],"MaxAgeSeconds":3600}]`
 

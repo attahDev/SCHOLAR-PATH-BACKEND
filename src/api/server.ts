@@ -22,7 +22,7 @@ import { requestReset, resetPassword } from "../auth/reset.js";
 import { RecordingSender, type Sender } from "../notify/sender.js";
 import { track } from "../events.js";
 import { aiRoutes } from "./ai-routes.js";
-import { AiError, type Llm } from "../ai/gemini.js";
+import { AiError, type Llm } from "../ai/types.js";
 import { fileRoutes } from "./file-routes.js";
 import { searchRoutes } from "./search-routes.js";
 import { adminRoutes } from "./admin-routes.js";
