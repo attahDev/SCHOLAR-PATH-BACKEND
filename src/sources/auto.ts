@@ -5,6 +5,7 @@ import { CatalogError } from "../catalog/common.js";
 import { queueDue } from "./watch.js";
 import { refreshStatus } from "../catalog/verification.js";
 import { aiLeft } from "../ai/usage.js";
+import { runRegisters } from "./registers/run.js";
 import { autoConfig } from "./config.js";
 import type { Llm } from "../ai/types.js";
 
@@ -116,18 +117,29 @@ const open = (e: any) => {
 async function markToConfirm(db: Db, oppId: number, fields: string[]): Promise<void> {
   if (!fields.length) return;
   const note = "Not found on the source page. To be confirmed.";
-  const mark = (t: string, id: number, f: string) => db.query(`insert into verification_records (entity_type, entity_id, field_name, status, note) values ($1,$2,$3,'needs_verification',$4)`, [t, id, f, note]);
+  const mark = (t: string, id: number, f: string, n = note) => db.query(`insert into verification_records (entity_type, entity_id, field_name, status, note) values ($1,$2,$3,'needs_verification',$4)`, [t, id, f, n]);
+  if (fields.includes("no_deadline")) await mark("opportunity", oppId, "deadline", "The official register gives no deadline. To be confirmed.");
   if (fields.includes("tuition")) await mark("opportunity", oppId, "tuition");
   if (fields.includes("funding")) await mark("opportunity", oppId, "funding");
   if (fields.includes("deadline")) for (const d of (await db.query(`select id from deadlines where opportunity_id = $1 and closes_on is not null`, [oppId])).rows) await mark("deadline", d.id, "closes_on");
   await refreshStatus(db, oppId);
 }
 
-export async function autoPublish(db: Db, o: { min?: number } = {}): Promise<{ published: number; skipped: number; waiting: number }> {
+// Publishes in rounds until nothing is left or the time is up, so a large import does not take days.
+export async function autoPublishAll(db: Db, budgetMs = 240000): Promise<{ published: number; skipped: number; waiting: number }> {
+  const end = Date.now() + budgetMs, total = { published: 0, skipped: 0, waiting: 0 };
+  for (;;) {
+    const r = await autoPublish(db, { limit: 500 });
+    total.published += r.published; total.skipped += r.skipped; total.waiting = r.waiting;
+    if (r.published + r.skipped === 0 || Date.now() > end) return total;
+  }
+}
+
+export async function autoPublish(db: Db, o: { min?: number; limit?: number } = {}): Promise<{ published: number; skipped: number; waiting: number }> {
   const min = o.min ?? Number(process.env.AUTO_MIN_CONFIDENCE ?? 0.6);
   const sys = await systemId(db);
   const rows = (await db.query(
-    `select id, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v from ingestion_staging where origin = 'scraper' and status = 'pending' order by id limit 200`)).rows;
+    `select id, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v from ingestion_staging where origin in ('scraper','import') and status = 'pending' order by id limit $1`, [o.limit ?? 500])).rows;
   let published = 0, skipped = 0, waiting = 0;
   for (const s of rows) {
     const bad = (s.v ?? []).length || (s.b ?? s.c ?? 0) < min || !TRUSTED.includes(s.extracted?.source?.type);
@@ -191,7 +203,7 @@ export async function seedSlice(db: Db, llm: Llm | null, o: { budgetMs?: number;
   return { added, done: p.done.length, total: p.total, finished };
 }
 
-export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean; minutes?: number; budgetMs?: number } = {}) {
+export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean; minutes?: number; budgetMs?: number; registers?: boolean } = {}) {
   let seeded = 0, seedDone = 0, seedTotal = 0;
   if (o.seed) {
     try { const r = await seedSlice(db, llm, { budgetMs: o.budgetMs }); seeded = r.added; seedDone = r.done; seedTotal = r.total; }
@@ -202,7 +214,8 @@ export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean; mi
   const discovered = await lane(autoConfig.discoveryPerHour, "discover");
   const left = llm ? await aiLeft(db, autoConfig.aiPerDay) : 0;
   const queued = llm ? await queueDue(db, new Date(), Math.min(share(autoConfig.programmesPerHour), left), "read").catch(e => { console.error("Queueing pages failed:", e?.message); return 0; }) : 0;
-  const pub = process.env.AUTO_PUBLISH === "false" ? { published: 0, skipped: 0, waiting: 0 } : await autoPublish(db);
+  if (o.registers && !o.seed) await runRegisters(db).catch(e => console.error("Register imports failed:", e?.message));
+  const pub = process.env.AUTO_PUBLISH === "false" ? { published: 0, skipped: 0, waiting: 0 } : await autoPublishAll(db);
   return { seeded, seedDone, seedTotal, discovered, queued, aiLeft: left, ...pub };
 }
 
@@ -212,7 +225,7 @@ export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
     let wait = 36e5;
     try {
       const seed = await seedDue(db);
-      const result = await autoRound(db, llm, { seed, minutes: seed ? 5 : 60 });
+      const result = await autoRound(db, llm, { seed, minutes: seed ? 5 : 60, registers: true });
       console.log("Auto round:", result);
       note = { result };
       if (seed && await seedDue(db)) wait = 3e5;

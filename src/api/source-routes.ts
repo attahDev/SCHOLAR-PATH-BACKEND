@@ -1,5 +1,6 @@
 import { route, ok, asInt, body, type Route } from "./routing.js";
 import { CatalogError } from "../catalog/common.js";
+import { requestRegisterImport } from "../sources/registers/run.js";
 import { addPages, listPages, queuePage, openChanges, resolveChange, coverage, crawlerStatus } from "../sources/watch.js";
 
 export const sourceRoutes: Route[] = [
@@ -9,6 +10,7 @@ export const sourceRoutes: Route[] = [
     return ok(201, { results: await addPages(db, u, b.pages) });
   }),
   route("GET", "/admin/crawler", async (db, u) => ok(200, await crawlerStatus(db, u))),
+  route("POST", "/admin/registers/:source/run", async (db, u, _r, p) => { await requestRegisterImport(db, u, p.source).catch(e => { throw e instanceof CatalogError ? e : new CatalogError("INVALID", e.message); }); return ok(202, { started: true }); }),
   route("GET", "/admin/coverage", async (db, u) => ok(200, await coverage(db, u))),
   route("GET", "/admin/watch", async (db, u) => ok(200, await listPages(db, u))),
   route("POST", "/admin/watch/:id/check", async (db, u, _r, p) => { await queuePage(db, u, asInt(p.id)); return ok(202, { queued: true }); }),

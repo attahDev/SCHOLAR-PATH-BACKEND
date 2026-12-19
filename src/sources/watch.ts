@@ -8,6 +8,7 @@ import { FetchError, politeGet, htmlToText, pageLinks, sitemapLinks, hashText, p
 import { extractRecord, notProgrammeReason } from "./extract.js";
 import { usageToday } from "../ai/usage.js";
 import { aiProvider } from "../ai/llm.js";
+import { registerStatus } from "./registers/run.js";
 
 export const JUNK = /(^|\/)(news|newsroom|blog|events?|press|media|careers?|jobs|alumni|donat\w*|shop|login|contact|privacy|cookies?|gallery|photos?|videos?|calendar|staff|people|stories|tenders?)(\/|$|-)|televis/i;
 import { autoConfig } from "./config.js";
@@ -281,6 +282,7 @@ export async function crawlerStatus(db: Db, adminId: string) {
     jobs: await one(`select status, count(*)::int n from jobs where queue = 'ingest' and type = 'check_page' group by status order by status`),
     recentErrors: await one(`select url, last_error from watch_pages where last_error is not null order by last_checked_at desc nulls last limit 5`),
     pendingReview: (await one(`select count(*)::int n from ingestion_staging where status = 'pending'`))[0].n,
+    registers: await registerStatus(db),
     aiToday: await usageToday(db),
     aiPerDay: autoConfig.aiPerDay,
     liveListings: (await one(`select count(*)::int n from opportunities where status = 'active'`))[0].n,

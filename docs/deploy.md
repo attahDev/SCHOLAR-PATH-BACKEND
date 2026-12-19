@@ -144,3 +144,14 @@ The crawler's speed is set in `data/auto.json`. The defaults suit Groq's free pl
 | `labelSchools` | false | true |
 
 The crawler page shows how many reads have been used today. If Groq says the day's allowance is used up, the crawler stops reading until the next day.
+
+## Official registers (monthly imports)
+
+Programme lists come from official open data, with no AI calls: Australia's CRICOS register of courses (no key needed) and the US College Scorecard (free key from https://api.data.gov/signup, set as `COLLEGE_SCORECARD_API_KEY`). The crawler imports each one every 30 days, and the Schools and crawler page has an Import now button. Imported programmes go live with a source link to the official page, and their deadline (and any fee) is marked to be confirmed.
+
+To check a register before trusting it, run a dry run on your own computer. It writes nothing:
+
+```
+npx tsx scripts/import-registers.ts cricos
+COLLEGE_SCORECARD_API_KEY=your-key npx tsx scripts/import-registers.ts scorecard 2
+```

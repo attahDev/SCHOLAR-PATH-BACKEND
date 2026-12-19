@@ -1,0 +1,119 @@
+import type { Db } from "../../db.js";
+import { assertAdmin } from "../../catalog/common.js";
+import { normName } from "./maps.js";
+import { mapCricos, CRICOS_URL } from "./cricos.js";
+import { mapScorecardSchool, fetchScorecardPage } from "./scorecard.js";
+import type { Mapped, MapStats, ResolveUni } from "./types.js";
+
+export type Source = "cricos" | "scorecard";
+export const SOURCES: Source[] = ["cricos", "scorecard"];
+export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard" };
+const FLAG = "register_imports";
+const EVERY_DAYS = 30;
+
+interface Last { rows: number; mapped: number; staged: number; existing: number; skipped: Record<string, number> }
+interface State { startedAt?: string | null; completedAt?: string | null; attemptAt?: string | null; error?: string | null; requested?: boolean; last?: Last }
+type All = Partial<Record<Source, State>>;
+
+const getFlag = async (db: Db): Promise<All> => (await db.query(`select value from app_flags where key = $1`, [FLAG])).rows[0]?.value ?? {};
+const putFlag = (db: Db, v: All) => db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [FLAG, JSON.stringify(v)]);
+const patch = async (db: Db, s: Source, p: Partial<State>) => { const all = await getFlag(db); all[s] = { ...all[s], ...p }; await putFlag(db, all); };
+
+export interface Deps { fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date }
+
+const keyFor = (s: Source) => (s === "scorecard" ? process.env.COLLEGE_SCORECARD_API_KEY ?? "" : "ok");
+
+export function isDue(s: State | undefined, now: Date, hasKey: boolean): boolean {
+  if (!hasKey) return false;
+  if (s?.requested) return true;
+  if (s?.error && s.attemptAt && now.getTime() - Date.parse(s.attemptAt) < 864e5) return false; // after a failure, try again tomorrow
+  if (!s?.completedAt) return true;
+  return now.getTime() - Date.parse(s.completedAt) >= EVERY_DAYS * 864e5;
+}
+
+async function resolver(db: Db, iso: string): Promise<ResolveUni> {
+  const rows = (await db.query(`select u.name from universities u join countries c on c.id = u.country_id where c.iso2 = $1`, [iso])).rows;
+  const byNorm = new Map<string, string>(rows.map((r: any) => [normName(r.name), r.name]));
+  return (name: string) => byNorm.get(normName(name)) ?? name; // reuse a school the crawler already knows, so it is not listed twice
+}
+
+export async function stageBatch(db: Db, items: Mapped[]): Promise<number> {
+  let inserted = 0;
+  for (let i = 0; i < items.length; i += 250) {
+    const chunk = items.slice(i, i + 250), params: unknown[] = [];
+    const values = chunk.map((m, j) => {
+      params.push(m.record.source.url, JSON.stringify({ ref: m.ref, uncertain: m.uncertain, baseConfidence: 1 }), JSON.stringify(m.record), m.ref);
+      const b = j * 4;
+      return `('import', $${b + 1}, $${b + 2}, $${b + 3}, 1, '[]', $${b + 4})`;
+    });
+    const r = await db.query(
+      `insert into ingestion_staging (origin, source_url, raw_payload, extracted, extraction_confidence, validation_errors, external_ref)
+       values ${values.join(",")} on conflict (external_ref) where external_ref is not null do nothing returning id`, params);
+    inserted += r.rows.length;
+  }
+  return inserted;
+}
+
+async function runCricos(db: Db, d: Deps): Promise<Last> {
+  const get = d.fetchText ?? (async (u: string) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`CRICOS download failed (${r.status})`); return r.text(); });
+  const { items, stats } = mapCricos(await get(CRICOS_URL), await resolver(db, "AU"));
+  const staged = await stageBatch(db, items);
+  return { rows: stats.rows, mapped: stats.mapped, staged, existing: items.length - staged, skipped: stats.skipped };
+}
+
+async function runScorecard(db: Db, d: Deps): Promise<Last> {
+  const key = keyFor("scorecard"), page = d.fetchPage ?? ((k: string, p: number) => fetchScorecardPage(k, p));
+  const sleep = d.sleep ?? ((ms: number) => new Promise(r => setTimeout(r, ms)));
+  const resolve = await resolver(db, "US");
+  const stats: MapStats = { rows: 0, mapped: 0, skipped: {} };
+  let staged = 0, mapped = 0;
+  for (let p = 0, pages = 1; p < pages; p++) {
+    const { results, total } = await page(key, p);
+    pages = Math.ceil(total / 100);
+    if (!results.length) break;
+    const items = results.flatMap(s => mapScorecardSchool(s, resolve, stats));
+    staged += await stageBatch(db, items); mapped += items.length;
+    await sleep(1500); // stay well inside the key's hourly limit
+  }
+  if (!stats.rows) throw new Error("College Scorecard returned schools but no programme lists. The programme field names may have changed.");
+  return { rows: stats.rows, mapped: stats.mapped, staged, existing: mapped - staged, skipped: stats.skipped };
+}
+
+const running = new Set<Source>();
+
+export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Promise<Record<string, string>> {
+  const now = o.now ?? new Date(), out: Record<string, string> = {};
+  for (const s of SOURCES) {
+    if (o.only && o.only !== s) continue;
+    const state = (await getFlag(db))[s];
+    if (running.has(s) || !isDue(state, now, !!keyFor(s))) { out[s] = "not due"; continue; }
+    running.add(s);
+    try {
+      await patch(db, s, { startedAt: now.toISOString(), attemptAt: now.toISOString(), requested: false });
+      const last = s === "cricos" ? await runCricos(db, o) : await runScorecard(db, o);
+      await patch(db, s, { completedAt: new Date().toISOString(), error: null, last });
+      out[s] = `staged ${last.staged}`;
+    } catch (e: any) {
+      await patch(db, s, { error: String(e?.message ?? e).slice(0, 400) });
+      console.error(`Register import ${s} failed:`, e?.message);
+      out[s] = "failed";
+    } finally { running.delete(s); }
+  }
+  return out;
+}
+
+export async function registerStatus(db: Db) {
+  const all = await getFlag(db);
+  const pending = Number((await db.query(`select count(*)::int n from ingestion_staging where origin = 'import' and status = 'pending'`)).rows[0].n);
+  return {
+    pending,
+    sources: SOURCES.map(s => ({ source: s, label: LABEL[s], needsKey: !keyFor(s), ...all[s] })),
+  };
+}
+
+export async function requestRegisterImport(db: Db, adminId: string, source: string): Promise<void> {
+  await assertAdmin(db, adminId);
+  if (!SOURCES.includes(source as Source)) throw new Error("Unknown source");
+  await patch(db, source as Source, { requested: true });
+  runRegisters(db, { only: source as Source }).catch(e => console.error("Register import failed:", e?.message));
+}

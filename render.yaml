@@ -25,6 +25,8 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
+      - key: COLLEGE_SCORECARD_API_KEY
+        sync: false
       - key: GROQ_API_KEY
         sync: false
       - key: GROQ_MODEL
