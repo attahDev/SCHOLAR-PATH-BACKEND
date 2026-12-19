@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 export interface AutoConfig { excludeCountries: string[]; schoolsPerCountry: number; schoolsEveryDays: number; pagesEveryDays: number; discoveryPerHour: number; programmesPerHour: number; seedVersion: number; aiPerDay: number; pageChars: number }
 
-const DEFAULTS: AutoConfig = { excludeCountries: [], schoolsPerCountry: 100, schoolsEveryDays: 30, pagesEveryDays: 14, discoveryPerHour: 200, programmesPerHour: 60, seedVersion: 1, aiPerDay: 300, pageChars: 16000 };
+const DEFAULTS: AutoConfig = { excludeCountries: [], schoolsPerCountry: 100, schoolsEveryDays: 30, pagesEveryDays: 14, discoveryPerHour: 200, programmesPerHour: 300, seedVersion: 1, aiPerDay: 3000, pageChars: 16000 };
 
 export function loadAutoConfig(): AutoConfig {
   try { return { ...DEFAULTS, ...JSON.parse(readFileSync(new URL("../../data/auto.json", import.meta.url), "utf8")) }; }

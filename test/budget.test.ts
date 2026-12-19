@@ -62,6 +62,7 @@ const counted = countCalls(db, { gen: async () => "ok" })!;
 await counted.gen("s", "t"); await counted.gen("s", "t");
 check("calls are counted", (await usageToday(db)) === 2);
 check("the cap leaves what is unused", (await aiLeft(db, 10)) === 8);
+check("a cap of 0 means no limit", (await aiLeft(db, 0)) > 1e9);
 check("an exhausted cap leaves nothing", (await aiLeft(db, 2)) === 0);
 
 console.log(`\n${total - bad}/${total} passed`);
