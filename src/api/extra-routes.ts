@@ -126,10 +126,15 @@ export const extraRoutes = (docs: boolean): Route[] => [
       `select r.id, r.kind, r.operator, r.value, r.strictness, r.original_text, coalesce(v.status = 'verified', false) as verified
          from requirements r left join current_verification v on v.entity_type='requirement' and v.entity_id=r.id and v.field_name='value'
         where r.opportunity_id=$1 order by r.id`, [id])).rows;
+    const flagged = (await db.query(
+      `select entity_type, field_name from current_verification
+        where status = 'needs_verification' and note ilike '%to be confirmed%'
+          and ((entity_type = 'opportunity' and entity_id = $1) or (entity_type = 'deadline' and entity_id = any($2::bigint[])))`, [id, deadlines.map((d: any) => d.id)])).rows;
+    const unconfirmed = { tuition: flagged.some((f: any) => f.field_name === "tuition"), funding: flagged.some((f: any) => f.field_name === "funding"), deadline: flagged.some((f: any) => f.field_name === "deadline" || f.entity_type === "deadline") };
     const decision = await computeDecision(db, u, id);
     await track(db, u, "first_decision_viewed", { id }, true);
     if (decision.eligibility === "Eligible" || decision.eligibility === "Potentially Eligible") await track(db, u, "first_useful_opportunity", { id }, true);
-    return ok(200, { opportunity: opp, university, provider, program, scholarship, requirements, deadlines, decision });
+    return ok(200, { opportunity: opp, university, provider, program, scholarship, requirements, deadlines, unconfirmed, decision });
   }),
   route("POST", "/opportunities/:id/report", async (db, u, req, p) => { const b = await body(req); const reportId = await submitReport(db, u, asInt(p.id), b.kind, b.message); await track(db, u, "report_submitted", { id: asInt(p.id) }); return ok(201, { reportId }); }),
 

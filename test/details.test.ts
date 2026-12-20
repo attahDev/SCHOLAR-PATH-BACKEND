@@ -68,6 +68,13 @@ check("detail carries the university", d.body.university?.name === "Details Univ
 check("detail carries the programme facts", d.body.program?.tuition_amount === 3000 && d.body.program.duration_months === 24 && d.body.program.ects === 120 && d.body.program.delivery === "on_campus" && d.body.program.language_of_instruction === "English");
 check("detail lists every requirement as published", d.body.requirements.length === 2 && d.body.requirements[0].kind === "ielts_min" && d.body.requirements[0].original_text === "IELTS 6.5" && d.body.requirements[0].verified === false);
 check("detail keeps the description and deadlines", d.body.opportunity.description.startsWith("A two year") && d.body.deadlines[0].intake === "Winter 2027");
+check("nothing is flagged to be confirmed by default", d.body.unconfirmed.tuition === false && d.body.unconfirmed.deadline === false);
+await q(`insert into verification_records (entity_type, entity_id, field_name, status, note) values ('opportunity', $1, 'tuition', 'needs_verification', 'Not found on the source page. To be confirmed.')`, [pub.opportunityId]);
+await q(`insert into verification_records (entity_type, entity_id, field_name, status, note) values ('deadline', $1, 'closes_on', 'needs_verification', 'Not found on the source page. To be confirmed.')`, [d.body.deadlines[0].id]);
+const flagged = await api(`/opportunities/${pub.opportunityId}`);
+check("flagged fields are reported to students", flagged.body.unconfirmed.tuition === true && flagged.body.unconfirmed.deadline === true && flagged.body.unconfirmed.funding === false, JSON.stringify(flagged.body.unconfirmed));
+await q(`insert into verification_records (entity_type, entity_id, field_name, status, note) values ('opportunity', $1, 'tuition', 'verified', 'checked')`, [pub.opportunityId]);
+check("a field an admin verifies is no longer flagged", (await api(`/opportunities/${pub.opportunityId}`)).body.unconfirmed.tuition === false);
 check("a scholarship has no programme block", (await (async () => {
   const s = await stageRecord(db, { origin: "manual", extracted: { type: "scholarship", title: "Details Grant", degreeLevel: "master", fieldSlug: "computer-science", providerName: "Details Foundation", countryIso2: "DE",
     source: { url: "https://www.details.edu/grant", type: "scholarship_org" }, scholarship: { fundingType: "full", amount: 900, currency: "EUR", amountPeriod: "month" }, requirements: [], deadlines: [] } });

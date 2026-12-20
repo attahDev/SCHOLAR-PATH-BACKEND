@@ -4,6 +4,7 @@ import { normName } from "./maps.js";
 import { mapCricos, CRICOS_URL } from "./cricos.js";
 import { mapScorecardSchool, fetchScorecardPage } from "./scorecard.js";
 import type { Mapped, MapStats, ResolveUni } from "./types.js";
+import { syncExisting, toLight, type Light } from "./sync.js";
 
 export type Source = "cricos" | "scorecard";
 export const SOURCES: Source[] = ["cricos", "scorecard"];
@@ -11,7 +12,7 @@ export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS regist
 const FLAG = "register_imports";
 const EVERY_DAYS = 30;
 
-interface Last { rows: number; mapped: number; staged: number; existing: number; skipped: Record<string, number> }
+interface Last { rows: number; mapped: number; staged: number; existing: number; skipped: Record<string, number>; updated?: number; retired?: number; retireNote?: string }
 interface State { startedAt?: string | null; completedAt?: string | null; attemptAt?: string | null; error?: string | null; requested?: boolean; last?: Last }
 type All = Partial<Record<Source, State>>;
 
@@ -54,29 +55,30 @@ export async function stageBatch(db: Db, items: Mapped[]): Promise<number> {
   return inserted;
 }
 
-async function runCricos(db: Db, d: Deps): Promise<Last> {
+async function runCricos(db: Db, d: Deps): Promise<{ last: Last; light: Light[] }> {
   const get = d.fetchText ?? (async (u: string) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`CRICOS download failed (${r.status})`); return r.text(); });
   const { items, stats } = mapCricos(await get(CRICOS_URL), await resolver(db, "AU"));
   const staged = await stageBatch(db, items);
-  return { rows: stats.rows, mapped: stats.mapped, staged, existing: items.length - staged, skipped: stats.skipped };
+  return { last: { rows: stats.rows, mapped: stats.mapped, staged, existing: items.length - staged, skipped: stats.skipped }, light: toLight(items) };
 }
 
-async function runScorecard(db: Db, d: Deps): Promise<Last> {
+async function runScorecard(db: Db, d: Deps): Promise<{ last: Last; light: Light[] }> {
   const key = keyFor("scorecard"), page = d.fetchPage ?? ((k: string, p: number) => fetchScorecardPage(k, p));
   const sleep = d.sleep ?? ((ms: number) => new Promise(r => setTimeout(r, ms)));
   const resolve = await resolver(db, "US");
   const stats: MapStats = { rows: 0, mapped: 0, skipped: {} };
   let staged = 0, mapped = 0;
+  const light: Light[] = [];
   for (let p = 0, pages = 1; p < pages; p++) {
     const { results, total } = await page(key, p);
     pages = Math.ceil(total / 100);
     if (!results.length) break;
     const items = results.flatMap(s => mapScorecardSchool(s, resolve, stats));
-    staged += await stageBatch(db, items); mapped += items.length;
+    staged += await stageBatch(db, items); mapped += items.length; light.push(...toLight(items));
     await sleep(1500); // stay well inside the key's hourly limit
   }
   if (!stats.rows) throw new Error("College Scorecard returned schools but no programme lists. The programme field names may have changed.");
-  return { rows: stats.rows, mapped: stats.mapped, staged, existing: mapped - staged, skipped: stats.skipped };
+  return { last: { rows: stats.rows, mapped: stats.mapped, staged, existing: mapped - staged, skipped: stats.skipped }, light };
 }
 
 const running = new Set<Source>();
@@ -90,7 +92,10 @@ export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Pr
     running.add(s);
     try {
       await patch(db, s, { startedAt: now.toISOString(), attemptAt: now.toISOString(), requested: false });
-      const last = s === "cricos" ? await runCricos(db, o) : await runScorecard(db, o);
+      const { last, light } = s === "cricos" ? await runCricos(db, o) : await runScorecard(db, o);
+      const { systemId } = await import("../auto.js");
+      const sync = await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
+      Object.assign(last, sync);
       await patch(db, s, { completedAt: new Date().toISOString(), error: null, last });
       out[s] = `staged ${last.staged}`;
     } catch (e: any) {

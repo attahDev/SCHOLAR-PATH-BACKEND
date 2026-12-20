@@ -126,5 +126,32 @@ const r3 = await runRegisters(db, { now: later, fetchText: async () => csv });
 check("a monthly re-import adds nothing that is already there", r3.cricos === "staged 0", JSON.stringify(r3));
 check("and nothing is left waiting", (await q(`select count(*)::int n from ingestion_staging where origin = 'import' and status = 'pending'`))[0].n === 0);
 
+// Later months: changed values are updated, vanished courses are retired, and a broken download cannot wipe the catalogue
+const oppOf = async (ref: string) => (await q(`select opportunity_id id from ingestion_staging where external_ref = $1`, [ref]))[0].id;
+const id1 = await oppOf("cricos:000001A"), id2 = await oppOf("cricos:000002B"), id4 = await oppOf("cricos:000004D");
+await q(`insert into verification_records (entity_type, entity_id, field_name, status, note) values ('opportunity', $1, 'tuition', 'verified', 'checked by an admin')`, [id1]);
+const csv2 = csv
+  .split("\n")
+  .map(l => l.startsWith("00026A,The University of Sydney,000001A") ? l.replace(",104,", ",130,").replace("$88,000.00", "$90,000.00") : l)
+  .map(l => l.includes(",000002B,") ? l.replace("$0.00", '"$60,000.00"') : l)
+  .filter(l => !l.includes(",000004D,")).join("\n");
+const r4 = await runRegisters(db, { now: new Date("2028-01-01T00:00:00Z"), fetchText: async () => csv2 });
+const reg = (await registerStatus(db)).sources.find(x => x.source === "cricos")!.last!;
+check("the second import reports what it changed", r4.cricos === "staged 0" && reg.updated === 2 && reg.retired === 1, JSON.stringify(reg));
+const pd1 = (await q(`select duration_months, tuition_amount::float8 ta from program_details where opportunity_id = $1`, [id1]))[0];
+check("a changed length is updated", pd1.duration_months === 30);
+check("a fee an admin has verified is not overwritten", pd1.ta === 88000);
+const pd2 = (await q(`select tuition_amount::float8 ta, tuition_currency tc from program_details where opportunity_id = $1`, [id2]))[0];
+check("a newly published fee is added", pd2.ta === 60000 && pd2.tc === "AUD");
+check("a changed fee is marked to be confirmed again", (await q(`select 1 from current_verification where entity_type = 'opportunity' and entity_id = $1 and field_name = 'tuition' and status = 'needs_verification'`, [id2])).length === 1);
+check("a course that left the register is archived", (await q(`select status from opportunities where id = $1`, [id4]))[0].status === "archived");
+check("the archiving is recorded", (await q(`select 1 from audit_log where entity = 'opportunity' and entity_id = $1 and change::text like '%official register%'`, [String(id4)])).length === 1);
+
+const truncated = [H, ...csv2.split("\n").slice(1, 3)].join("\n");
+const r5 = await runRegisters(db, { now: new Date("2029-01-01T00:00:00Z"), fetchText: async () => truncated });
+const reg5 = (await registerStatus(db)).sources.find(x => x.source === "cricos")!.last!;
+check("a download with far fewer courses retires nothing", reg5.retired === 0 && /far fewer/.test(reg5.retireNote ?? ""), JSON.stringify(reg5));
+check("the other courses stay live", (await q(`select count(*)::int n from opportunities where id = any($1::int[]) and status = 'active'`, [[id1, id2]]))[0].n === 2);
+
 console.log(`\n${total - bad}/${total} passed`);
 if (bad) process.exit(1);

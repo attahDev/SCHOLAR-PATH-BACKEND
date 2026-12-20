@@ -84,6 +84,14 @@ const dayErr = await new Groq("k").gen("s", "t").then(() => null, (e: any) => e)
 check("a daily limit is reported as such", dayErr instanceof AiError && dayErr.code === "DAILY_LIMIT", String(dayErr));
 globalThis.fetch = realFetch;
 
+let calls120 = 0, calls20 = 0;
+globalThis.fetch = (async (_u: any, init: any) => { const m = JSON.parse(init.body).model; if (m === "openai/gpt-oss-120b") { calls120++; return new Response("Rate limit on tokens per day (TPD)", { status: 429 }); } calls20++; return new Response(JSON.stringify({ choices: [{ message: { content: "from the second model" } }] }), { status: 200 }); }) as any;
+const two = new Groq("k");
+check("when one model's day is used up, the next one answers", (await two.gen("s", "t")) === "from the second model");
+await two.gen("s", "t");
+check("the used-up model is not tried again today", calls120 === 1 && calls20 === 2, JSON.stringify([calls120, calls20]));
+globalThis.fetch = realFetch;
+
 let labelCalls = 0;
 await seedSlice(db, { gen: async () => { labelCalls++; return "[]"; } } as any, { get: async () => [{ n: "Alpha University", c: "DE", u: "https://alpha.example.de" }], countries: ["DE"], budgetMs: 2000 });
 check("school labelling is off by default, so seeding makes no AI calls", labelCalls === 0);
