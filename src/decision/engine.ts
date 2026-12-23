@@ -127,14 +127,38 @@ export async function saveDecision(db: Db, d: DecisionResult): Promise<void> {
     [d.userId, d.opportunityId, d.profileVersion, d.configVersion, d.eligibility, JSON.stringify(d.eligibilityDetail), JSON.stringify(d.fit), JSON.stringify(d.evidence), d.netCostEur, d.rankKey, d.excludedReason, d.costBasis, d.netCostMinEur]);
 }
 
+const CAP = 500;
+const MAX = 2000;
+
+const LEVEL_OK = `coalesce((select p.target_degree_level from preferences p where p.user_id=$1) not in ('bachelor','master','phd') or o.degree_level not in ('bachelor','master','phd')
+  or o.degree_level = (select p.target_degree_level from preferences p where p.user_id=$1), true)`;
+const SKIPPED = `(exists (select 1 from pref_locations l where l.user_id=$1 and l.country_id=o.country_id and l.role='excluded')
+  or exists (select 1 from pref_fields f where f.user_id=$1 and f.field_id=o.field_id and f.role='excluded'))`;
+const COUNTRY = `exists (select 1 from pref_locations l where l.user_id=$1 and l.country_id=o.country_id and l.role<>'excluded')`;
+const FIELD = `exists (select 1 from pref_fields f where f.user_id=$1 and f.role<>'excluded' and (f.field_id=o.field_id
+  or exists (select 1 from field_relations r where (r.field_a=f.field_id and r.field_b=o.field_id) or (r.field_b=f.field_id and r.field_a=o.field_id))))`;
+
+async function shortlist(db: Db, userId: string): Promise<number[]> {
+  return (await db.query(
+    `select o.id from opportunities o where o.status='active'
+      order by ${SKIPPED}, ${LEVEL_OK} desc, ${FIELD} desc, ${COUNTRY} desc, o.id limit ${CAP}`, [userId])).rows.map((r: any) => r.id);
+}
+
+async function wanted(db: Db, userId: string, opportunityId: number): Promise<boolean> {
+  const r = (await db.query(
+    `select (select count(*) from decision_results d where d.user_id=$1)::int as n,
+            exists (select 1 from decision_results d where d.user_id=$1 and d.opportunity_id=$2) as has,
+            (${LEVEL_OK} and not ${SKIPPED} and ${FIELD} and ${COUNTRY}) as fits
+       from opportunities o where o.id=$2`, [userId, opportunityId])).rows[0];
+  return r.has || r.n < CAP || (r.fits && r.n < MAX);
+}
+
 export async function recomputeUser(db: Db, userId: string, now = new Date()): Promise<number> {
   const loaded = { cfg: await activeConfig(db), p: await loadProfileBundle(db, userId) };
-  const opps = (await db.query(
-    `select o.id from opportunities o where o.status='active'
-      order by exists (select 1 from pref_locations l where l.user_id=$1 and l.country_id=o.country_id and l.role<>'excluded') desc,
-               exists (select 1 from pref_fields f where f.user_id=$1 and f.field_id=o.field_id and f.role<>'excluded') desc, o.id`, [userId])).rows;
-  for (const o of opps) await saveDecision(db, await computeDecision(db, userId, o.id, now, loaded));
-  return opps.length;
+  const ids = await shortlist(db, userId);
+  for (const id of ids) await saveDecision(db, await computeDecision(db, userId, id, now, loaded));
+  await db.query(`delete from decision_results where user_id=$1 and not (opportunity_id = any($2::int[]))`, [userId, ids]);
+  return ids.length;
 }
 
 export async function recomputeOpportunity(db: Db, opportunityId: number, now = new Date()): Promise<string[]> {
@@ -142,16 +166,21 @@ export async function recomputeOpportunity(db: Db, opportunityId: number, now = 
   if (!live.rows.length) return [];
   const users = (await db.query(
     `select u.id from users u join user_profiles p on p.user_id = u.id where u.deleted_at is null`)).rows;
-  for (const u of users) await saveDecision(db, await computeDecision(db, u.id, opportunityId, now));
-  return users.map((u: any) => u.id);
+  const done: string[] = [];
+  for (const u of users) {
+    if (!(await wanted(db, u.id, opportunityId))) continue;
+    await saveDecision(db, await computeDecision(db, u.id, opportunityId, now));
+    done.push(u.id);
+  }
+  return done;
 }
 
 export async function catchUp(db: Db): Promise<number> {
   const rows = (await db.query(
     `select u.id from users u join user_profiles p on p.user_id = u.id
-      where u.deleted_at is null and exists (
-        select 1 from opportunities o where o.status='active'
-           and not exists (select 1 from decision_results d where d.user_id = u.id and d.opportunity_id = o.id))`)).rows;
+      where u.deleted_at is null
+        and (select count(*) from decision_results d where d.user_id = u.id)
+          < least(${CAP}, (select count(*) from opportunities o where o.status='active'))`)).rows;
   for (const u of rows) await queueUser(db, u.id);
   return rows.length;
 }
