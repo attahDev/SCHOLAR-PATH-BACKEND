@@ -1,6 +1,7 @@
 import type { Db } from "../db.js";
 import { assertAdmin, CatalogError } from "./common.js";
 import { recordVerification, type EntityType, type VStatus } from "./verification.js";
+import { oppWhere, JOINS, SOURCE_SQL, FLAG_COLUMNS, gapsOf, tagsOf } from "../admin/data.js";
 
 const STATUSES = ["verified", "needs_verification", "expired", "conflicting"];
 const ENTITIES = ["opportunity", "requirement", "deadline"];
@@ -13,13 +14,21 @@ const show = (v: any): string => {
 };
 const day = (v: any) => (v == null ? null : typeof v === "string" ? v.slice(0, 10) : v.toISOString().slice(0, 10));
 
-export async function listOpps(db: Db, adminId: string, status?: string, ver?: string) {
+export interface OppFilter { country?: string; q?: string; level?: string; source?: string; gap?: string; limit?: number; offset?: number }
+
+export async function listOpps(db: Db, adminId: string, status?: string, ver?: string, f: OppFilter = {}) {
   await assertAdmin(db, adminId);
-  return (await db.query(
-    `select o.id, o.title, o.type, o.status, o.verification_status, c.iso2
-       from opportunities o join countries c on c.id = o.country_id
-      where ($1::text is null or o.status = $1) and ($2::text is null or o.verification_status = $2)
-      order by o.updated_at desc, o.id desc limit 100`, [status || null, ver || null])).rows;
+  const limit = Math.min(Math.max(Number(f.limit) || 100, 1), 200), offset = Math.max(Number(f.offset) || 0, 0);
+  const full = oppWhere({ status: status || undefined, ver: ver || undefined, level: f.level, q: f.q, country: f.country, source: f.source, gap: f.gap });
+  const noCountry = oppWhere({ status: status || undefined, ver: ver || undefined, level: f.level, q: f.q, source: f.source, gap: f.gap }, false);
+  const rows = (await db.query(
+    `select o.id, o.title, o.type, o.degree_level, o.status, o.verification_status, c.iso2, c.name as country, u.name as university, f.name as field,
+            ${SOURCE_SQL} as source, ${FLAG_COLUMNS}
+       from opportunities o ${JOINS} where ${full.sql} order by o.id desc limit ${limit} offset ${offset}`, full.params)).rows;
+  const total = Number((await db.query(`select count(*)::int n from opportunities o ${JOINS} where ${full.sql}`, full.params)).rows[0].n);
+  const byCountry = (await db.query(`select c.iso2, c.name, count(*)::int n from opportunities o ${JOINS} where ${noCountry.sql} group by c.iso2, c.name order by n desc, c.name`, noCountry.params)).rows;
+  const opportunities = rows.map((r: any) => ({ id: r.id, title: r.title, type: r.type, degree_level: r.degree_level, status: r.status, verification_status: r.verification_status, iso2: r.iso2, country: r.country, university: r.university, field: r.field, source: r.source, gaps: gapsOf(r), tags: tagsOf(r) }));
+  return { opportunities, total, byCountry };
 }
 
 export async function reviewView(db: Db, adminId: string, oppId: number) {

@@ -276,6 +276,8 @@ export async function crawlerStatus(db: Db, adminId: string) {
     aiConfigured: aiProvider() !== null,
     aiProvider: aiProvider(),
     lastRound: (await one(`select value from app_flags where key = 'auto_last_round'`))[0]?.value ?? null,
+    roundStartedAt: (await one(`select value from app_flags where key = 'auto_round_started'`))[0]?.value?.at ?? null,
+    serverUpSince: new Date(Date.now() - process.uptime() * 1000).toISOString(),
     seedApplied: (await one(`select value from app_flags where key = 'auto_seed_version'`))[0]?.value ?? null,
     seedProgress: seedProgress((await one(`select value from app_flags where key = 'auto_seed_progress'`))[0]?.value ?? null),
     pages: await one(`select kind, count(*)::int total, count(last_checked_at)::int checked, count(last_error)::int with_errors from watch_pages group by kind order by kind`),

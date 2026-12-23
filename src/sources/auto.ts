@@ -226,6 +226,7 @@ export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
     let note: object;
     let wait = 36e5;
     try {
+      await db.query(`insert into app_flags (key, value) values ('auto_round_started', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ at: new Date().toISOString() })]).catch(() => {});
       const seed = await seedDue(db);
       const result = await autoRound(db, llm, { seed, minutes: seed ? 5 : 60, registers: true });
       console.log("Auto round:", result);
