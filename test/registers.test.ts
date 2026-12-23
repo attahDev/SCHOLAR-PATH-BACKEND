@@ -66,13 +66,13 @@ const nested = { id: 100, school: { name: "Alpha State University", city: "Austi
   { code: "1101", title: "Computer and Information Sciences, General.", credential: { level: 1, title: "Undergraduate Certificate" } },
   { code: "2603", title: "BOTANY/PLANT BIOLOGY", credential: { level: 6, title: "Doctoral Degree" } },
 ] } } };
-const flat = { id: 200, "school.name": "Beta College", "school.ownership": 2, "latest.cost.tuition.out_of_state": 42000, "latest.programs.cip_4_digit": [{ code: "5138", title: "Registered Nursing", "credential.level": 3 }] };
+const flat = { id: 200, "school.name": "Beta College", "school.ownership": 2, "latest.cost.tuition.out_of_state": 42000, "latest.programs.cip_4_digit": [{ code: "5138", title: "Registered Nursing", "credential.level": 5 }] };
 const st = { rows: 0, mapped: 0, skipped: {} as Record<string, number> };
 const us = mapScorecardSchool(nested, n => n, st), us2 = mapScorecardSchool(flat, n => n, st);
-check("nested programme lists are read, repeats and certificates dropped", us.length === 3 && st.skipped["credential level not imported: Undergraduate Certificate"] === 1, JSON.stringify([us.map(u => u.ref), st.skipped]));
+check("nested programme lists are read, repeats and certificates dropped", us.length === 2 && st.skipped["credential level not imported: Undergraduate Certificate"] === 1, JSON.stringify([us.map(u => u.ref), st.skipped]));
 check("flat dotted keys are read too", us2.length === 1 && us2[0].record.fieldSlug === "nursing" && us2[0].record.university.name === "Beta College");
-check("titles read naturally", us[0].record.title === "Bachelor's Degree in Computer and Information Sciences, General" && us[2].record.title === "Doctoral Degree in Botany/Plant Biology");
-check("tuition is only given for bachelor's programmes", us[0].record.program.tuitionAmount === 31000 && us[0].record.program.tuitionPeriod === "year" && us[1].record.program.tuitionAmount === undefined);
+check("titles read naturally", us[0].record.title === "Master's Degree in Computer and Information Sciences, General" && us[1].record.title === "Doctoral Degree in Botany/Plant Biology");
+check("only master's and PhD courses are taken", us.every((m: any) => ["master", "phd"].includes(m.record.degreeLevel)));
 check("the school website is made a full address", us[0].record.university.website === "https://alpha.edu/");
 check("for-profit schools are skipped", mapScorecardSchool({ ...nested, school: { ...nested.school, ownership: 3 } }, n => n).length === 0);
 
@@ -105,20 +105,20 @@ process.env.COLLEGE_SCORECARD_API_KEY = "test-key";
 let calls = 0;
 const fetchPage = async (_k: string, p: number) => { calls++; return { results: p === 0 ? [nested, flat] : [], total: 150 }; };
 const r2 = await runRegisters(db, { now, fetchPage, sleep: async () => {} });
-check("the US import walks every page and stages its records", r2.scorecard === "staged 4" && calls === 2, JSON.stringify([r2, calls]));
+check("the US import walks every page and stages its records", r2.scorecard === "staged 3" && calls === 2, JSON.stringify([r2, calls]));
 const status = await registerStatus(db);
-check("the status shows each source and the queue", status.pending === 9 && status.sources.find(s => s.source === "cricos")?.last?.staged === 5);
+check("the status shows each source and the queue", status.pending === 8 && status.sources.find(s => s.source === "cricos")?.last?.staged === 5);
 
 // Publishing
 const pub = await autoPublishAll(db, 60000);
-check("imported records are published", pub.published === 9, JSON.stringify(pub));
+check("imported records are published", pub.published === 8, JSON.stringify(pub));
 const live = await q(`select o.title, o.status, u.name uni from opportunities o join universities u on u.id = o.university_id where o.title = 'Master of Information Technology'`);
 check("they go live under the school the catalogue already had", live.length === 1 && live[0].status === "active" && live[0].uni === "University of Sydney");
 check("no school was duplicated", (await q(`select count(*)::int n from universities where country_id = $1 and name ilike '%sydney%'`, [aus]))[0].n === 1);
 const flags = await q(`select field_name, note from verification_records where note like '%To be confirmed%' order by field_name`);
 check("a missing deadline is marked to be confirmed", flags.some(f => f.field_name === "deadline" && /register/.test(f.note)));
 check("a register fee is marked to be confirmed", flags.some(f => f.field_name === "tuition"));
-check("the listings show as needing confirmation", (await q(`select count(*)::int n from opportunities where verification_status = 'needs_verification'`))[0].n === 9);
+check("the listings show as needing confirmation", (await q(`select count(*)::int n from opportunities where verification_status = 'needs_verification'`))[0].n === 8);
 
 // Next month: nothing is duplicated
 const later = new Date("2027-01-25T00:00:00Z");

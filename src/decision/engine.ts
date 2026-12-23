@@ -150,7 +150,7 @@ async function wanted(db: Db, userId: string, opportunityId: number): Promise<bo
             exists (select 1 from decision_results d where d.user_id=$1 and d.opportunity_id=$2) as has,
             (${LEVEL_OK} and not ${SKIPPED} and ${FIELD} and ${COUNTRY}) as fits
        from opportunities o where o.id=$2`, [userId, opportunityId])).rows[0];
-  return r.has || r.n < CAP || (r.fits && r.n < MAX);
+  return !!r && (r.has || r.n < CAP || (r.fits && r.n < MAX));
 }
 
 export async function recomputeUser(db: Db, userId: string, now = new Date()): Promise<number> {

@@ -3,13 +3,11 @@ import { bump, clean, type Mapped, type MapStats, type ResolveUni } from "./type
 
 // US Department of Education College Scorecard. The API needs a free key from api.data.gov.
 export const SCORECARD_URL = "https://api.data.gov/ed/collegescorecard/v1/schools";
-export const SCORECARD_FIELDS = "id,school.name,school.city,school.state,school.school_url,school.ownership,latest.cost.tuition.out_of_state,latest.programs.cip_4_digit";
+export const SCORECARD_FIELDS = "id,school.name,school.city,school.state,school.school_url,school.ownership,latest.programs.cip_4_digit";
 
 const LEVEL: Record<number, { level: string; word: string }> = {
-  3: { level: "bachelor", word: "Bachelor's Degree" },
   5: { level: "master", word: "Master's Degree" },
   6: { level: "phd", word: "Doctoral Degree" },
-  7: { level: "other", word: "Professional Degree" },
 };
 
 // The API may return nested objects or flat dotted keys, depending on the query. Accept both.
@@ -26,7 +24,6 @@ export function mapScorecardSchool(s: any, resolve: ResolveUni = n => n, stats?:
   if (pick(s, "school.ownership") === 3) { if (stats) bump(stats.skipped, "for-profit school"); return []; }
   const programs = pick(s, "latest.programs.cip_4_digit");
   if (!Array.isArray(programs)) { if (stats) bump(stats.skipped, "school has no programme list"); return []; }
-  const tuition = Number(pick(s, "latest.cost.tuition.out_of_state"));
   const seen = new Set<string>(), out: Mapped[] = [];
   for (const p of programs) {
     if (stats) stats.rows++;
@@ -40,15 +37,14 @@ export function mapScorecardSchool(s: any, resolve: ResolveUni = n => n, stats?:
     const key = `${code}:${level}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const ugTuition = meta.level === "bachelor" && Number.isFinite(tuition) && tuition >= 1000 && tuition <= 150000;
     const record = {
       type: "program", title: `${meta.word} in ${cipTitle}`, degreeLevel: meta.level, fieldSlug: field, countryIso2: "US",
       source: { url: `https://collegescorecard.ed.gov/school/?${id}`, type: "government" },
       university: clean({ name: resolve(String(name)), countryIso2: "US", city: pick(s, "school.city"), website: url(pick(s, "school.school_url")) }),
-      program: ugTuition ? { tuitionAmount: Math.round(tuition), tuitionCurrency: "USD", tuitionPeriod: "year" } : {},
+      program: {},
       requirements: [], deadlines: [],
     };
-    out.push({ ref: `scorecard:${id}:${code}:${level}`, record, uncertain: ugTuition ? ["no_deadline", "tuition"] : ["no_deadline"] });
+    out.push({ ref: `scorecard:${id}:${code}:${level}`, record, uncertain: ["no_deadline"] });
     if (stats) stats.mapped++;
   }
   return out;
