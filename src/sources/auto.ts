@@ -128,22 +128,24 @@ async function markToConfirm(db: Db, oppId: number, fields: string[]): Promise<v
 // Publishes in rounds until nothing is left or the time is up, so a large import does not take days.
 export async function autoPublishAll(db: Db, budgetMs = 240000): Promise<{ published: number; skipped: number; waiting: number }> {
   const end = Date.now() + budgetMs, total = { published: 0, skipped: 0, waiting: 0 };
+  const held: number[] = [];
   for (;;) {
-    const r = await autoPublish(db, { limit: 500 });
-    total.published += r.published; total.skipped += r.skipped; total.waiting = r.waiting;
+    const r = await autoPublish(db, { limit: 500, held });
+    total.published += r.published; total.skipped += r.skipped; total.waiting = held.length;
     if (r.published + r.skipped === 0 || Date.now() > end) return total;
   }
 }
 
-export async function autoPublish(db: Db, o: { min?: number; limit?: number } = {}): Promise<{ published: number; skipped: number; waiting: number }> {
+export async function autoPublish(db: Db, o: { min?: number; limit?: number; held?: number[] } = {}): Promise<{ published: number; skipped: number; waiting: number }> {
   const min = o.min ?? Number(process.env.AUTO_MIN_CONFIDENCE ?? 0.6);
   const sys = await systemId(db);
   const rows = (await db.query(
-    `select id, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v from ingestion_staging where origin in ('scraper','import') and status = 'pending' order by id limit $1`, [o.limit ?? 500])).rows;
+    `select id, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v from ingestion_staging where origin in ('scraper','import') and status = 'pending' and not (id = any($2::bigint[]))
+      order by row_number() over (partition by split_part(coalesce(external_ref, ''), ':', 1) order by id), id limit $1`, [o.limit ?? 500, o.held ?? []])).rows;
   let published = 0, skipped = 0, waiting = 0;
   for (const s of rows) {
     const bad = (s.v ?? []).length || (s.b ?? s.c ?? 0) < min || !TRUSTED.includes(s.extracted?.source?.type);
-    if (bad) { waiting++; continue; }
+    if (bad) { waiting++; o.held?.push(Number(s.id)); continue; }
     if (!open(s.extracted)) { await rejectStaged(db, s.id, sys, "All deadlines have passed"); skipped++; continue; }
     try {
       const r = await publishStaged(db, s.id, sys);
@@ -152,7 +154,7 @@ export async function autoPublish(db: Db, o: { min?: number; limit?: number } = 
       published++;
     } catch (e: any) {
       if (e instanceof CatalogError && e.code === "DUPLICATE") { await rejectStaged(db, s.id, sys, "Duplicate of an existing listing"); skipped++; }
-      else { console.error(`Auto publish of staged ${s.id} failed:`, e?.message); waiting++; }
+      else { console.error(`Auto publish of staged ${s.id} failed:`, e?.message); waiting++; o.held?.push(Number(s.id)); }
     }
   }
   return { published, skipped, waiting };
