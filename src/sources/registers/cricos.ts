@@ -8,7 +8,7 @@ export const CRICOS_URL = process.env.CRICOS_COURSES_URL
 
 const LEVEL: Record<string, string> = {
   "bachelor degree": "bachelor", "bachelor honours degree": "bachelor",
-  "masters degree (coursework)": "master", "masters degree (extended)": "master", "masters degree (research)": "research",
+  "masters degree (coursework)": "master", "masters degree (extended)": "master", "masters degree (research)": "master",
   "doctoral degree": "phd", "graduate diploma": "other", "graduate certificate": "other",
 };
 const REQUIRED = ["cricos course code", "course name", "institution name", "course level"];

@@ -1,4 +1,5 @@
 import type { Db } from "../db.js";
+import { toEur, yearly } from "../money.js";
 
 export type VStatus = "verified" | "needs_verification" | "expired" | "conflicting" | "not_provided";
 export interface ReqRow { id: number; kind: string; operator: string; value: any; strictness: "hard" | "soft" | "preferred"; status: VStatus; sourceId: number | null }
@@ -49,9 +50,9 @@ export async function loadOpportunityBundle(db: Db, opportunityId: number, now =
   const fundingType = sd?.funding_type ?? "none";
   return {
     id: o.id, type: o.type, title: o.title, countryId: o.country_id, fieldId: o.field_id, degreeLevel: o.degree_level,
-    tuitionEur: pd?.tuition_amount != null ? Number(pd.tuition_amount) : (sd ? 0 : null),
+    tuitionEur: pd?.tuition_amount != null ? yearly(Number(pd.tuition_amount), pd.tuition_currency, pd.tuition_period, pd.duration_months) : (sd ? 0 : null),
     livingEur: livingMid, livingMinEur: livingMin, livingBasis,
-    fundingType, fundingAmountEur: sd?.amount != null ? Number(sd.amount) : null, fundingStatus: statusOf(cur, "opportunity", opportunityId, "funding"),
+    fundingType, fundingAmountEur: sd?.amount == null ? null : sd.amount_period === "month" ? yearly(Number(sd.amount), sd.currency, "month", null) : toEur(Number(sd.amount), sd.currency), fundingStatus: statusOf(cur, "opportunity", opportunityId, "funding"),
     requirements, closesOn: chosen?.closes_text ?? null, deadlineStatus, deadlineDays, rolling: !!chosen?.rolling,
     closed: dls.length > 0 && open.length === 0, livingKnown: livingMid != null,
   };

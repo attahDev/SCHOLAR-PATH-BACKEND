@@ -96,19 +96,22 @@ export const extraRoutes = (docs: boolean): Route[] => [
     return ok(200, { prefs: (await db.query(`select channel, type, enabled from notification_prefs where user_id=$1`, [u])).rows });
   }),
 
-  route("GET", "/opportunities", async (db, _u, _r, _p, q) => {
+  route("GET", "/opportunities", async (db, u, _r, _p, q) => {
     const limit = Math.min(Number(q.get("limit") ?? 20) || 20, 50), offset = Math.max(Number(q.get("offset") ?? 0) || 0, 0);
+    const filters = [q.get("q"), q.get("country"), q.get("type"), q.get("level")];
+    const where = `o.status='active'
+          and ($1::text is null or o.title ilike '%'||$1||'%' or f.name ilike '%'||$1||'%' or u.name ilike '%'||$1||'%')
+          and ($2::text is null or c.iso2=$2) and ($3::text is null or o.type=$3) and ($4::text is null or o.degree_level=$4)`;
+    const from = `opportunities o join countries c on c.id=o.country_id join fields f on f.id=o.field_id
+         left join universities u on u.id=o.university_id left join program_details pd on pd.opportunity_id=o.id`;
     const rows = (await db.query(
       `select o.id, o.title, o.type, o.degree_level, o.sponsored, o.sponsor_label, o.verification_status, c.name as country, c.iso2, f.name as field,
-              u.name as university, u.city, u.logo_url, pd.duration_months, pd.tuition_amount::float8 as tuition_amount, pd.tuition_currency, pd.tuition_period, pd.language_of_instruction
-         from opportunities o join countries c on c.id=o.country_id join fields f on f.id=o.field_id
-         left join universities u on u.id=o.university_id left join program_details pd on pd.opportunity_id=o.id
-        where o.status='active'
-          and ($1::text is null or o.title ilike '%'||$1||'%')
-          and ($2::text is null or c.iso2=$2) and ($3::text is null or o.type=$3) and ($4::text is null or o.degree_level=$4)
-        order by o.title limit $5 offset $6`,
-      [q.get("q"), q.get("country"), q.get("type"), q.get("level"), limit, offset])).rows;
-    return ok(200, { results: rows, limit, offset });
+              u.name as university, u.city, u.logo_url, pd.duration_months, pd.tuition_amount::float8 as tuition_amount, pd.tuition_currency, pd.tuition_period, pd.language_of_instruction,
+              exists (select 1 from saved_opportunities s where s.user_id=$7 and s.opportunity_id=o.id) as saved
+         from ${from} where ${where} order by o.title, o.id limit $5 offset $6`,
+      [...filters, limit, offset, u])).rows;
+    const total = (await db.query(`select count(*)::int as n from ${from} where ${where}`, filters)).rows[0].n;
+    return ok(200, { results: rows, total, limit, offset });
   }),
   route("GET", "/opportunities/:id", async (db, u, _r, p) => {
     const id = asInt(p.id);
@@ -134,7 +137,8 @@ export const extraRoutes = (docs: boolean): Route[] => [
     const decision = await computeDecision(db, u, id);
     await track(db, u, "first_decision_viewed", { id }, true);
     if (decision.eligibility === "Eligible" || decision.eligibility === "Potentially Eligible") await track(db, u, "first_useful_opportunity", { id }, true);
-    return ok(200, { opportunity: opp, university, provider, program, scholarship, requirements, deadlines, unconfirmed, decision });
+    const saved = (await db.query(`select 1 from saved_opportunities where user_id=$1 and opportunity_id=$2`, [u, id])).rows.length > 0;
+    return ok(200, { saved, opportunity: opp, university, provider, program, scholarship, requirements, deadlines, unconfirmed, decision });
   }),
   route("POST", "/opportunities/:id/report", async (db, u, req, p) => { const b = await body(req); const reportId = await submitReport(db, u, asInt(p.id), b.kind, b.message); await track(db, u, "report_submitted", { id: asInt(p.id) }); return ok(201, { reportId }); }),
 

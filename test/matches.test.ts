@@ -7,6 +7,7 @@ import { setPersonal } from "../src/profile/onboarding.js";
 import { register } from "../src/auth/service.js";
 import { dashboardFor, catchUp } from "../src/decision/engine.js";
 import { processOne } from "../src/runner.js";
+import { loadOpportunityBundle } from "../src/decision/opportunityBundle.js";
 
 let failures = 0, total = 0;
 const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) failures++; console.log((ok ? "pass " : "FAIL ") + name + (ok ? "" : "  " + detail)); };
@@ -34,10 +35,25 @@ check("a new listing reaches an existing student", (await dashboardFor(db, userI
 await db.query(`delete from decision_results`);
 check("catch up finds listings with no decision", await catchUp(db) === 1);
 await catchUp(db);
-check("catch up does not queue twice", (await q(`select 1 from jobs where type='recompute_opportunity' and status='queued'`)).length === 1);
+check("catch up does not queue twice", (await q(`select 1 from jobs where type='recompute_user' and status='queued'`)).length === 1);
 await drain();
 check("catch up fills the gap", (await dashboardFor(db, userId)).length === 1);
 check("nothing left to catch up", await catchUp(db) === 0);
+
+await setPersonal(db, admin, { fullName: "Boss" });
+await drain();
+await db.query(`delete from jobs`);
+const two = await stageRecord(db, { origin: "manual", extracted: {
+  type: "program", title: "Master of Total Fees", degreeLevel: "master", fieldSlug: "data-science",
+  university: { name: "Late University", countryIso2: "DE" }, source: { url: "https://late.example.edu/total", type: "university" },
+  program: { durationMonths: 24, tuitionAmount: 33036, tuitionCurrency: "AUD", tuitionPeriod: "total" },
+  requirements: [], deadlines: [] } });
+const next = await publishStaged(db, two.id, admin);
+await activate(db, next.opportunityId, admin);
+await drain();
+check("a new listing reaches an admin with a profile", (await dashboardFor(db, admin)).some((r: any) => r.opportunity_id === next.opportunityId));
+const bundle = await loadOpportunityBundle(db, next.opportunityId);
+check("a total AUD fee becomes a yearly EUR fee", bundle.tuitionEur === 10000, String(bundle.tuitionEur));
 
 console.log(`${total - failures}/${total} passed`);
 if (failures) process.exit(1);

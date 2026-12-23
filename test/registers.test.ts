@@ -48,7 +48,7 @@ const au = mapCricos(csv, n => (normName(n) === normName("University of Sydney")
 const byRef = Object.fromEntries(au.items.map(i => [i.ref, i]));
 check("five course rows are kept", au.items.length === 5 && au.stats.mapped === 5, JSON.stringify(au.stats));
 check("diplomas, pathways, expired and combined degrees are skipped", au.stats.skipped["level not imported: Diploma"] === 1 && au.stats.skipped["foundation or pathway course"] === 1 && au.stats.skipped["course has expired"] === 1 && au.stats.skipped["combined or double degree"] === 1, JSON.stringify(au.stats.skipped));
-check("levels are mapped", byRef["cricos:000001A"].record.degreeLevel === "master" && byRef["cricos:000003C"].record.degreeLevel === "research" && byRef["cricos:000004D"].record.degreeLevel === "phd" && byRef["cricos:000005E"].record.degreeLevel === "other");
+check("levels are mapped", byRef["cricos:000001A"].record.degreeLevel === "master" && byRef["cricos:000003C"].record.degreeLevel === "master" && byRef["cricos:000004D"].record.degreeLevel === "phd" && byRef["cricos:000005E"].record.degreeLevel === "other");
 check("duration is converted to months", byRef["cricos:000001A"].record.program.durationMonths === 24 && byRef["cricos:000002B"].record.program.durationMonths === 36);
 check("a plausible fee is kept as a total in AUD and flagged", byRef["cricos:000001A"].record.program.tuitionAmount === 88000 && byRef["cricos:000001A"].record.program.tuitionPeriod === "total" && byRef["cricos:000001A"].uncertain.includes("tuition"));
 check("a zero fee is dropped", byRef["cricos:000002B"].record.program.tuitionAmount === undefined && !byRef["cricos:000002B"].uncertain.includes("tuition"));

@@ -1,5 +1,5 @@
 import type { Db } from "../db.js";
-import { enqueue } from "../jobs.js";
+import { queueUser } from "../jobs.js";
 
 export class ProfileError extends Error {
   constructor(public code: string, message: string, public details?: unknown) { super(message); }
@@ -14,6 +14,5 @@ export async function touchProfile(db: Db, userId: string): Promise<void> {
   await db.query(
     `insert into user_profiles (user_id, profile_version) values ($1, 1)
      on conflict (user_id) do update set profile_version = user_profiles.profile_version + 1, updated_at = now()`, [userId]);
-  const queued = await db.query(`select 1 from jobs where queue='decision' and type='recompute_user' and status='queued' and payload->>'userId'=$1 limit 1`, [userId]);
-  if (!queued.rows.length) await enqueue(db, "decision", "recompute_user", { userId });
+  await queueUser(db, userId);
 }

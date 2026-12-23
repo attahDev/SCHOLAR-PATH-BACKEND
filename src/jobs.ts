@@ -11,7 +11,7 @@ export async function claim(db: Db, queue: Queue) {
   const r = await db.query(
     `update jobs set status = 'running', locked_at = now(), attempts = attempts + 1
       where id = (select id from jobs where queue = $1 and status = 'queued' and run_at <= now()
-                  order by run_at for update skip locked limit 1)
+                  order by (type = 'recompute_user') desc, run_at for update skip locked limit 1)
       returning id, type, payload, attempts, max_attempts`, [queue]);
   return r.rows[0] ?? null;
 }
@@ -29,4 +29,13 @@ export async function fail(db: Db, id: number, error: string) {
 export async function queueOpportunity(db: Db, opportunityId: number): Promise<void> {
   const queued = await db.query(`select 1 from jobs where queue='decision' and type='recompute_opportunity' and status='queued' and payload->>'opportunityId'=$1 limit 1`, [String(opportunityId)]);
   if (!queued.rows.length) await enqueue(db, "decision", "recompute_opportunity", { opportunityId });
+}
+
+export async function queueUser(db: Db, userId: string): Promise<void> {
+  const queued = await db.query(`select 1 from jobs where queue='decision' and type='recompute_user' and status='queued' and payload->>'userId'=$1 limit 1`, [userId]);
+  if (!queued.rows.length) await enqueue(db, "decision", "recompute_user", { userId });
+}
+
+export async function releaseStuck(db: Db): Promise<void> {
+  await db.query(`update jobs set status = 'queued' where status = 'running' and locked_at < now() - interval '2 minutes'`);
 }

@@ -1,5 +1,5 @@
 import type { Db } from "../db.js";
-import { queueOpportunity } from "../jobs.js";
+import { queueUser } from "../jobs.js";
 import { loadProfileBundle, type ProfileBundle } from "./profileBundle.js";
 import { loadOpportunityBundle, type OpportunityBundle } from "./opportunityBundle.js";
 import { evaluateRequirement, gateByVerification, type Outcome } from "./requirements.js";
@@ -48,9 +48,11 @@ function exclusion(p: ProfileBundle, o: OpportunityBundle): string | null {
   return null;
 }
 
-export async function computeDecision(db: Db, userId: string, opportunityId: number, now = new Date()): Promise<DecisionResult> {
-  const cfg = await activeConfig(db);
-  const p = await loadProfileBundle(db, userId);
+type Loaded = { cfg: Awaited<ReturnType<typeof activeConfig>>; p: ProfileBundle };
+
+export async function computeDecision(db: Db, userId: string, opportunityId: number, now = new Date(), loaded?: Loaded): Promise<DecisionResult> {
+  const cfg = loaded?.cfg ?? await activeConfig(db);
+  const p = loaded?.p ?? await loadProfileBundle(db, userId);
   const o = await loadOpportunityBundle(db, opportunityId, now);
 
   const evaluated = await Promise.all(o.requirements.map(r => evaluateRequirement(db, r, p, cfg.thresholds.indicative_gpa_margin)));
@@ -126,8 +128,12 @@ export async function saveDecision(db: Db, d: DecisionResult): Promise<void> {
 }
 
 export async function recomputeUser(db: Db, userId: string, now = new Date()): Promise<number> {
-  const opps = (await db.query(`select id from opportunities where status='active'`)).rows;
-  for (const o of opps) await saveDecision(db, await computeDecision(db, userId, o.id, now));
+  const loaded = { cfg: await activeConfig(db), p: await loadProfileBundle(db, userId) };
+  const opps = (await db.query(
+    `select o.id from opportunities o where o.status='active'
+      order by exists (select 1 from pref_locations l where l.user_id=$1 and l.country_id=o.country_id and l.role<>'excluded') desc,
+               exists (select 1 from pref_fields f where f.user_id=$1 and f.field_id=o.field_id and f.role<>'excluded') desc, o.id`, [userId])).rows;
+  for (const o of opps) await saveDecision(db, await computeDecision(db, userId, o.id, now, loaded));
   return opps.length;
 }
 
@@ -135,26 +141,26 @@ export async function recomputeOpportunity(db: Db, opportunityId: number, now = 
   const live = await db.query(`select 1 from opportunities where id=$1 and status='active'`, [opportunityId]);
   if (!live.rows.length) return [];
   const users = (await db.query(
-    `select u.id from users u join user_profiles p on p.user_id = u.id where u.role='student' and u.deleted_at is null`)).rows;
+    `select u.id from users u join user_profiles p on p.user_id = u.id where u.deleted_at is null`)).rows;
   for (const u of users) await saveDecision(db, await computeDecision(db, u.id, opportunityId, now));
   return users.map((u: any) => u.id);
 }
 
 export async function catchUp(db: Db): Promise<number> {
   const rows = (await db.query(
-    `select o.id from opportunities o
-      where o.status='active' and exists (
-        select 1 from users u join user_profiles p on p.user_id = u.id
-         where u.role='student' and u.deleted_at is null
+    `select u.id from users u join user_profiles p on p.user_id = u.id
+      where u.deleted_at is null and exists (
+        select 1 from opportunities o where o.status='active'
            and not exists (select 1 from decision_results d where d.user_id = u.id and d.opportunity_id = o.id))`)).rows;
-  for (const o of rows) await queueOpportunity(db, o.id);
+  for (const u of rows) await queueUser(db, u.id);
   return rows.length;
 }
 
 export async function dashboardFor(db: Db, userId: string, limit = 20) {
   return (await db.query(
     `select dr.*, o.title, o.type, o.country_id, o.degree_level, u.name as university, u.city, u.logo_url, c.name as country,
-            pd.duration_months, pd.tuition_amount::float8 as tuition_amount, pd.tuition_currency, pd.tuition_period
+            pd.duration_months, pd.tuition_amount::float8 as tuition_amount, pd.tuition_currency, pd.tuition_period,
+            exists (select 1 from saved_opportunities s where s.user_id = dr.user_id and s.opportunity_id = dr.opportunity_id) as saved
        from decision_results dr join opportunities o on o.id = dr.opportunity_id join countries c on c.id = o.country_id
        left join universities u on u.id = o.university_id left join program_details pd on pd.opportunity_id = o.id
       where dr.user_id = $1 and dr.excluded_reason is null order by dr.rank_key desc limit $2`, [userId, limit])).rows;

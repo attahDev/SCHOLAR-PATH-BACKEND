@@ -1,5 +1,5 @@
 import type { Db } from "./db.js";
-import { claim, complete, fail, type Queue } from "./jobs.js";
+import { claim, complete, fail, releaseStuck, type Queue } from "./jobs.js";
 import { recomputeUser, recomputeOpportunity, catchUp } from "./decision/engine.js";
 import { onDecisionsUpdated, runNightly } from "./notify/worker.js";
 import { newMatchAlerts, searchAlerts } from "./notify/triggers.js";
@@ -35,6 +35,7 @@ export async function processOne(db: Db, queue: Queue, deps: RunDeps = {}): Prom
 }
 
 export async function pollLoop(db: Db, ms = 2000, deps: RunDeps = {}): Promise<never> {
+  await releaseStuck(db).catch(e => console.error("Releasing stuck jobs failed:", e?.message));
   await catchUp(db).catch(e => console.error("Catch up failed:", e?.message));
   for (;;) {
     let did = false;
