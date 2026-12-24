@@ -55,7 +55,7 @@ export async function queueDue(db: Db, now = new Date(), limit = 100, lane: "all
           and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - make_interval(days => $3::int))
           and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
      ) x
-     order by coalesce(x.country_iso2 = any($5::text[]), false), x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane, autoConfig.slowCountries])).rows;
+     order by coalesce(x.country_iso2 = any($5::text[]), false), coalesce(x.country_iso2 = any($6::text[]), false) desc, x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane, autoConfig.slowCountries, autoConfig.firstCountries])).rows;
   for (const r of rows) await enqueue(db, "ingest", "check_page", { pageId: r.id });
   return rows.length;
 }

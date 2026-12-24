@@ -13,5 +13,6 @@
   "aiGapSeconds": 60,
   "labelSchools": false,
   "registersPerDay": 50,
-  "slowCountries": ["AU", "US"]
+  "slowCountries": ["AU", "US"],
+  "firstCountries": ["AL", "AD", "AT", "BY", "BE", "BA", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IS", "IE", "IT", "XK", "LV", "LI", "LT", "LU", "MT", "MD", "MC", "ME", "NL", "MK", "NO", "PL", "PT", "RO", "RU", "SM", "RS", "SK", "SI", "ES", "SE", "CH", "UA", "GB", "VA", "GI", "JE", "GG", "IM"]
 }
