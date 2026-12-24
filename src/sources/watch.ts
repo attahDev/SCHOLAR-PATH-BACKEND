@@ -42,11 +42,25 @@ export async function addPages(db: Db, adminId: string, pages: NewPage[]): Promi
   return out;
 }
 
+async function demand(db: Db): Promise<{ countries: string[]; pattern: string | null }> {
+  const countries = (await db.query(
+    `select distinct c.iso2 from pref_locations l join countries c on c.id = l.country_id join users u on u.id = l.user_id
+      where l.role <> 'excluded' and u.deleted_at is null`)).rows.map((r: any) => r.iso2);
+  const fields = (await db.query(
+    `select f.slug from fields f where coalesce(f.parent_id, f.id) in (
+       select coalesce(a.parent_id, a.id) from fields a join (
+         select user_id, field_id from pref_fields where role <> 'excluded'
+         union select user_id, field_id from education_records where field_id is not null) x on x.field_id = a.id
+       join users u on u.id = x.user_id where u.deleted_at is null)`)).rows.map((r: any) => r.slug);
+  return { countries, pattern: fields.length ? fields.join("|").replace(/-/g, "[-_]?") : null };
+}
+
 export async function queueDue(db: Db, now = new Date(), limit = 100, lane: "all" | "discover" | "read" = "all"): Promise<number> {
   const days = autoConfig.pagesEveryDays;
+  const { countries, pattern } = await demand(db);
   const rows = (await db.query(
     `select x.id from (
-       select w.id, w.last_checked_at, w.country_iso2,
+       select w.id, w.last_checked_at, w.country_iso2, w.kind, w.url,
               (row_number() over (partition by w.country_iso2, w.school order by w.id) - 1) / (case when w.school is null then 20 else 1 end) + 1 page_no,
               case when w.school is null then 0 else dense_rank() over (partition by w.country_iso2 order by coalesce(w.tier, 2), w.school) end school_rank
          from watch_pages w
@@ -55,7 +69,10 @@ export async function queueDue(db: Db, now = new Date(), limit = 100, lane: "all
           and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - make_interval(days => $3::int))
           and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
      ) x
-     order by coalesce(x.country_iso2 = any($5::text[]), false), coalesce(x.country_iso2 = any($6::text[]), false) desc, x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane, autoConfig.slowCountries, autoConfig.firstCountries])).rows;
+     order by coalesce(x.country_iso2 = any($5::text[]), false),
+       coalesce(x.kind = 'programme' and x.last_checked_at is null and x.country_iso2 = any($7::text[]), false) desc,
+       coalesce(x.kind = 'programme' and x.last_checked_at is null and x.url ~* $8::text, false) desc,
+       coalesce(x.country_iso2 = any($6::text[]), false) desc, x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane, autoConfig.slowCountries, autoConfig.firstCountries, countries, pattern])).rows;
   for (const r of rows) await enqueue(db, "ingest", "check_page", { pageId: r.id });
   return rows.length;
 }
