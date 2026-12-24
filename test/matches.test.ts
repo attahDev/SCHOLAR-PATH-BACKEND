@@ -4,6 +4,8 @@ import { migrate } from "../src/migrate.js";
 import { stageRecord, publishStaged } from "../src/catalog/staging.js";
 import { activate } from "../src/catalog/lifecycle.js";
 import { setPersonal } from "../src/profile/onboarding.js";
+import { addEducation } from "../src/profile/education.js";
+import { setFieldPreferences } from "../src/profile/preferences.js";
 import { register } from "../src/auth/service.js";
 import { dashboardFor, catchUp } from "../src/decision/engine.js";
 import { processOne } from "../src/runner.js";
@@ -19,6 +21,7 @@ const drain = async () => { while (await processOne(db, "decision")); while (awa
 const admin = (await q(`insert into users (email, role) values ('admin@example.com','admin') returning id`))[0].id as string;
 const { userId } = await register(db, "stu@example.com", "correct-horse-1");
 await setPersonal(db, userId, { fullName: "Ada", citizenshipCountryId: (await q(`select id from countries where iso2='NG'`))[0].id });
+await addEducation(db, userId, { institutionName: "Unilag", degreeLevel: "bachelor", fieldSlug: "computer-science", status: "completed" } as any);
 await drain();
 check("no matches before anything is live", (await dashboardFor(db, userId)).length === 0);
 
@@ -41,6 +44,7 @@ check("catch up fills the gap", (await dashboardFor(db, userId)).length === 1);
 check("nothing left to catch up", await catchUp(db) === 0);
 
 await setPersonal(db, admin, { fullName: "Boss" });
+await setFieldPreferences(db, admin, ["data-science"], "primary");
 await drain();
 await db.query(`delete from jobs`);
 const two = await stageRecord(db, { origin: "manual", extracted: {
@@ -52,6 +56,21 @@ const next = await publishStaged(db, two.id, admin);
 await activate(db, next.opportunityId, admin);
 await drain();
 check("a new listing reaches an admin with a profile", (await dashboardFor(db, admin)).some((r: any) => r.opportunity_id === next.opportunityId));
+const law = await stageRecord(db, { origin: "manual", extracted: {
+  type: "program", title: "LLM Elsewhere", degreeLevel: "master", fieldSlug: "international-law",
+  university: { name: "Late University", countryIso2: "DE" }, source: { url: "https://late.example.edu/llm", type: "university" },
+  program: { durationMonths: 12, tuitionAmount: 1000, tuitionCurrency: "EUR", tuitionPeriod: "year" },
+  requirements: [], deadlines: [] } });
+const other = await publishStaged(db, law.id, admin);
+await activate(db, other.opportunityId, admin);
+await drain();
+const unrelated = async () => (await dashboardFor(db, userId)).some((r: any) => r.opportunity_id === other.opportunityId);
+check("an unrelated field never shows", !(await unrelated()));
+await db.query(`delete from decision_results where user_id=$1`, [userId]);
+await catchUp(db);
+await drain();
+check("a full recompute keeps it out", !(await unrelated()) && (await dashboardFor(db, userId)).length > 0);
+check("catch up settles", await catchUp(db) === 0);
 const bundle = await loadOpportunityBundle(db, next.opportunityId);
 check("a total AUD fee becomes a yearly EUR fee", bundle.tuitionEur === 10000, String(bundle.tuitionEur));
 

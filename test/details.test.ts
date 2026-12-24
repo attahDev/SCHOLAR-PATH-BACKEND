@@ -4,6 +4,7 @@ import { migrate } from "../src/migrate.js";
 import { createApiServer } from "../src/api/server.js";
 import { stageRecord, publishStaged } from "../src/catalog/staging.js";
 import { activate } from "../src/catalog/lifecycle.js";
+import { setFieldPreferences } from "../src/profile/preferences.js";
 import { register, login } from "../src/auth/service.js";
 import { setPersonal } from "../src/profile/onboarding.js";
 import { recomputeUser } from "../src/decision/engine.js";
@@ -57,6 +58,7 @@ check("a later programme does not replace the logo or city", uni2.logo_url === "
 const { userId: stu } = await register(db, "stu@example.com", "correct-horse-1");
 const sess = await login(db, "stu@example.com", "correct-horse-1");
 await setPersonal(db, stu, { fullName: "Ada", citizenshipCountryId: (await q(`select id from countries where iso2='NG'`))[0].id });
+await setFieldPreferences(db, stu, ["computer-science"], "primary");
 await recomputeUser(db, stu);
 const server = createApiServer(db);
 await new Promise<void>(r => server.listen(0, r));

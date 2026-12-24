@@ -134,15 +134,18 @@ const levelOk = (u: string) => `coalesce((select p.target_degree_level from pref
 const skipped = (u: string) => `(exists (select 1 from pref_locations l where l.user_id=${u} and l.country_id=o.country_id and l.role='excluded')
   or exists (select 1 from pref_fields f where f.user_id=${u} and f.field_id=o.field_id and f.role='excluded'))`;
 const inCountry = (u: string) => `exists (select 1 from pref_locations l where l.user_id=${u} and l.country_id=o.country_id and l.role<>'excluded')`;
-const inField = (u: string) => `exists (select 1 from pref_fields f where f.user_id=${u} and f.role<>'excluded' and (f.field_id=o.field_id
-  or exists (select 1 from field_relations r where (r.field_a=f.field_id and r.field_b=o.field_id) or (r.field_b=f.field_id and r.field_a=o.field_id))))`;
+const studied = (u: string) => `select e.field_id from education_records e where e.user_id=${u} and e.field_id is not null`;
+const discipline = (u: string) => `${studied(u)} union all select f.field_id from pref_fields f
+  where f.user_id=${u} and f.role<>'excluded' and not exists (${studied(u)})`;
+const inField = (u: string) => `exists (select 1 from (${discipline(u)}) d where d.field_id=o.field_id
+  or exists (select 1 from field_relations r where (r.field_a=d.field_id and r.field_b=o.field_id) or (r.field_b=d.field_id and r.field_a=o.field_id)))`;
 const fits = (u: string) => `(${levelOk(u)} and not ${skipped(u)} and ${inField(u)} and ${inCountry(u)})`;
 
 async function shortlist(db: Db, userId: string): Promise<number[]> {
   const all = (await db.query(`select o.id from opportunities o where o.status='active' and ${fits("$1")} order by o.id`, [userId])).rows;
   const rows = all.length ? all : (await db.query(
-    `select o.id from opportunities o where o.status='active'
-      order by ${skipped("$1")}, ${levelOk("$1")} desc, ${inField("$1")} desc, ${inCountry("$1")} desc, o.id limit ${FLOOR}`, [userId])).rows;
+    `select o.id from opportunities o where o.status='active' and ${inField("$1")}
+      order by ${skipped("$1")}, ${levelOk("$1")} desc, ${inCountry("$1")} desc, o.id limit ${FLOOR}`, [userId])).rows;
   return rows.map((r: any) => r.id);
 }
 
@@ -150,9 +153,9 @@ async function wanted(db: Db, userId: string, opportunityId: number): Promise<bo
   const r = (await db.query(
     `select (select count(*) from decision_results d where d.user_id=$1)::int as n,
             exists (select 1 from decision_results d where d.user_id=$1 and d.opportunity_id=$2) as has,
-            ${fits("$1")} as fits
+            ${fits("$1")} as fits, ${inField("$1")} as related
        from opportunities o where o.id=$2`, [userId, opportunityId])).rows[0];
-  if (!r) return false;
+  if (!r || !r.related) return false;
   if (r.has || r.fits) return true;
   if (r.n >= FLOOR) return false;
   return !(await db.query(`select 1 from opportunities o where o.status='active' and ${fits("$1")} limit 1`, [userId])).rows.length;
@@ -186,7 +189,7 @@ export async function catchUp(db: Db): Promise<number> {
       where u.deleted_at is null
         and (select count(*) from decision_results d where d.user_id = u.id)
           < coalesce(nullif((select count(*) from opportunities o where o.status='active' and ${fits("u.id")}), 0),
-              least(${FLOOR}, (select count(*) from opportunities o where o.status='active')))`)).rows;
+              least(${FLOOR}, (select count(*) from opportunities o where o.status='active' and ${inField("u.id")})))`)).rows;
   for (const u of rows) await queueUser(db, u.id);
   return rows.length;
 }
@@ -198,5 +201,5 @@ export async function dashboardFor(db: Db, userId: string, limit = 20) {
             exists (select 1 from saved_opportunities s where s.user_id = dr.user_id and s.opportunity_id = dr.opportunity_id) as saved
        from decision_results dr join opportunities o on o.id = dr.opportunity_id join countries c on c.id = o.country_id
        left join universities u on u.id = o.university_id left join program_details pd on pd.opportunity_id = o.id
-      where dr.user_id = $1 and dr.excluded_reason is null order by dr.rank_key desc limit $2`, [userId, limit])).rows;
+      where dr.user_id = $1 and dr.excluded_reason is null and ${inField("$1")} order by dr.rank_key desc limit $2`, [userId, limit])).rows;
 }
