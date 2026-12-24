@@ -5,7 +5,7 @@ import { stageRecord, publishStaged } from "../src/catalog/staging.js";
 import { activate } from "../src/catalog/lifecycle.js";
 import { setPersonal } from "../src/profile/onboarding.js";
 import { addEducation } from "../src/profile/education.js";
-import { setFieldPreferences } from "../src/profile/preferences.js";
+import { setFieldPreferences, setLocationPreferences } from "../src/profile/preferences.js";
 import { register } from "../src/auth/service.js";
 import { dashboardFor, catchUp } from "../src/decision/engine.js";
 import { processOne } from "../src/runner.js";
@@ -71,6 +71,25 @@ await catchUp(db);
 await drain();
 check("a full recompute keeps it out", !(await unrelated()) && (await dashboardFor(db, userId)).length > 0);
 check("catch up settles", await catchUp(db) === 0);
+const add = async (title: string, fieldSlug: string, countryIso2: string) => {
+  const s = await stageRecord(db, { origin: "manual", extracted: {
+    type: "program", title, degreeLevel: "master", fieldSlug,
+    university: { name: `${title} University`, countryIso2 }, source: { url: `https://late.example.edu/${fieldSlug}`, type: "university" },
+    program: { durationMonths: 12, tuitionAmount: 1000, tuitionCurrency: "EUR", tuitionPeriod: "year" },
+    requirements: [], deadlines: [] } });
+  const p = await publishStaged(db, s.id, admin);
+  await activate(db, p.opportunityId, admin);
+  return p.opportunityId;
+};
+await setLocationPreferences(db, userId, ["DE"], "preferred");
+const family = [await add("MSc Robots", "robotics", "NL"), await add("MSc Games", "game-development", "SE")];
+const accounts = await add("MSc Accounts", "accounting", "DE");
+await drain();
+const seen = (await dashboardFor(db, userId)).map((r: any) => r.opportunity_id);
+check("the whole discipline shows, any country", family.every(id => seen.includes(id)));
+check("accounting stays out of computing", !seen.includes(accounts));
+check("preferred countries come first", !family.includes(seen[0]));
+check("catch up still settles", await catchUp(db) === 0);
 const bundle = await loadOpportunityBundle(db, next.opportunityId);
 check("a total AUD fee becomes a yearly EUR fee", bundle.tuitionEur === 10000, String(bundle.tuitionEur));
 
