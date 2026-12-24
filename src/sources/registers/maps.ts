@@ -61,4 +61,29 @@ export function cip(value: string): string | null {
   return CIP4[code] ?? CIP2[code.slice(0, 2)] ?? null;
 }
 
-export const allMappedSlugs = () => [...new Set([...Object.values(ASCED_NARROW), ...Object.values(ASCED_BROAD), ...Object.values(CIP4), ...Object.values(CIP2)])];
+const ISCED4: Record<string, string> = {
+  "0112": "teacher-training", "0113": "teacher-training", "0114": "teacher-training",
+  "0211": "film-media", "0212": "graphic-design", "0213": "fine-arts", "0214": "fine-arts", "0215": "music",
+  "0221": "theology", "0222": "history", "0223": "philosophy", "0231": "modern-languages", "0232": "literature",
+  "0311": "economics", "0312": "political-science", "0313": "psychology", "0314": "sociology", "0321": "journalism", "0322": "library-information-science",
+  "0411": "accounting", "0412": "finance", "0413": "business-administration", "0414": "marketing", "0421": "law",
+  "0511": "biology", "0512": "biochemistry", "0521": "environmental-science", "0522": "environmental-science", "0531": "chemistry", "0532": "earth-science", "0533": "physics",
+  "0541": "mathematics-statistics", "0542": "statistics", "0612": "information-systems", "0613": "software-engineering",
+  "0711": "chemical-engineering", "0712": "environmental-engineering", "0713": "electrical-engineering", "0714": "electrical-engineering", "0715": "mechanical-engineering", "0716": "automotive-engineering",
+  "0721": "food-science", "0724": "mining-engineering", "0731": "architecture", "0732": "civil-engineering",
+  "0811": "agricultural-science", "0812": "horticulture", "0821": "forestry", "0831": "fisheries", "0841": "veterinary-medicine",
+  "0911": "dentistry", "0912": "medicine", "0913": "nursing", "0915": "physiotherapy", "0916": "pharmacy", "0921": "social-work", "0922": "social-work", "0923": "social-work",
+  "1013": "hospitality-management", "1014": "sports-science-general", "1015": "tourism-management", "1022": "public-health",
+};
+const ISCED2: Record<string, string> = {
+  "01": "education", "02": "arts-humanities", "03": "social-sciences", "04": "business", "05": "natural-sciences", "06": "computer-science",
+  "07": "engineering", "08": "agriculture", "09": "medicine-health", "10": "tourism-hospitality",
+};
+export function isced(value: string): string | null {
+  const code = value.replace(/\D/g, "");
+  if (code.startsWith("103")) return "security-studies";
+  if (code.startsWith("104")) return "transport-logistics";
+  return ISCED4[code.slice(0, 4)] ?? ISCED2[code.slice(0, 2)] ?? null;
+}
+
+export const allMappedSlugs = () => [...new Set([...Object.values(ASCED_NARROW), ...Object.values(ASCED_BROAD), ...Object.values(CIP4), ...Object.values(CIP2), ...Object.values(ISCED4), ...Object.values(ISCED2), "security-studies", "transport-logistics"])];

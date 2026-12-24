@@ -94,17 +94,18 @@ check("an admin request makes a source due at once", isDue({ completedAt: "2026-
 const aus = (await q(`select id from countries where iso2 = 'AU'`))[0].id;
 await q(`insert into universities (slug, name, country_id) values ('university-of-sydney-au', 'University of Sydney', $1)`, [aus]);
 delete process.env.COLLEGE_SCORECARD_API_KEY;
-const r1 = await runRegisters(db, { now, fetchText: async () => csv });
+const off = async (): Promise<string> => { throw new Error("off"); };
+const r1 = await runRegisters(db, { now, fetchHtml: off, fetchText: async () => csv });
 check("without a key, the US import waits", r1.scorecard === "not due");
 check("the Australian import stages its records", r1.cricos === "staged 5", JSON.stringify(r1));
 const pend = await q(`select count(*)::int n from ingestion_staging where origin = 'import' and status = 'pending'`);
 check("they wait in staging as imports", pend[0].n === 5);
-check("a second run is not due", (await runRegisters(db, { now, fetchText: async () => csv })).cricos === "not due");
+check("a second run is not due", (await runRegisters(db, { now, fetchHtml: off, fetchText: async () => csv })).cricos === "not due");
 
 process.env.COLLEGE_SCORECARD_API_KEY = "test-key";
 let calls = 0;
 const fetchPage = async (_k: string, p: number) => { calls++; return { results: p === 0 ? [nested, flat] : [], total: 150 }; };
-const r2 = await runRegisters(db, { now, fetchPage, sleep: async () => {} });
+const r2 = await runRegisters(db, { now, fetchHtml: off, fetchPage, sleep: async () => {} });
 check("the US import walks every page and stages its records", r2.scorecard === "staged 3" && calls === 2, JSON.stringify([r2, calls]));
 const status = await registerStatus(db);
 check("the status shows each source and the queue", status.pending === 8 && status.sources.find(s => s.source === "cricos")?.last?.staged === 5);
@@ -122,7 +123,7 @@ check("the listings show as needing confirmation", (await q(`select count(*)::in
 
 // Next month: nothing is duplicated
 const later = new Date("2027-01-25T00:00:00Z");
-const r3 = await runRegisters(db, { now: later, fetchText: async () => csv });
+const r3 = await runRegisters(db, { now: later, fetchHtml: off, fetchText: async () => csv });
 check("a monthly re-import adds nothing that is already there", r3.cricos === "staged 0", JSON.stringify(r3));
 check("and nothing is left waiting", (await q(`select count(*)::int n from ingestion_staging where origin = 'import' and status = 'pending'`))[0].n === 0);
 
@@ -135,7 +136,7 @@ const csv2 = csv
   .map(l => l.startsWith("00026A,The University of Sydney,000001A") ? l.replace(",104,", ",130,").replace("$88,000.00", "$90,000.00") : l)
   .map(l => l.includes(",000002B,") ? l.replace("$0.00", '"$60,000.00"') : l)
   .filter(l => !l.includes(",000004D,")).join("\n");
-const r4 = await runRegisters(db, { now: new Date("2028-01-01T00:00:00Z"), fetchText: async () => csv2 });
+const r4 = await runRegisters(db, { now: new Date("2028-01-01T00:00:00Z"), fetchHtml: off, fetchText: async () => csv2 });
 const reg = (await registerStatus(db)).sources.find(x => x.source === "cricos")!.last!;
 check("the second import reports what it changed", r4.cricos === "staged 0" && reg.updated === 2 && reg.retired === 1, JSON.stringify(reg));
 const pd1 = (await q(`select duration_months, tuition_amount::float8 ta from program_details where opportunity_id = $1`, [id1]))[0];
@@ -148,10 +149,16 @@ check("a course that left the register is archived", (await q(`select status fro
 check("the archiving is recorded", (await q(`select 1 from audit_log where entity = 'opportunity' and entity_id = $1 and change::text like '%official register%'`, [String(id4)])).length === 1);
 
 const truncated = [H, ...csv2.split("\n").slice(1, 3)].join("\n");
-const r5 = await runRegisters(db, { now: new Date("2029-01-01T00:00:00Z"), fetchText: async () => truncated });
+const r5 = await runRegisters(db, { now: new Date("2029-01-01T00:00:00Z"), fetchHtml: off, fetchText: async () => truncated });
 const reg5 = (await registerStatus(db)).sources.find(x => x.source === "cricos")!.last!;
 check("a download with far fewer courses retires nothing", reg5.retired === 0 && /far fewer/.test(reg5.retireNote ?? ""), JSON.stringify(reg5));
 check("the other courses stay live", (await q(`select count(*)::int n from opportunities where id = any($1::int[]) and status = 'active'`, [[id1, id2]]))[0].n === 2);
 
+const taiwan = "<span class=\"numOfResults\">3</span>\n<div class=\"item pb-5 row gx-0\">\n\t<div class=\"school-info col\">\n\t\t<div class=\"typename\">National Yang Ming Chiao Tung University</div>\n\t\t<div class=\"title\" data-id=\"3004\" data-code=\"07193079\">229 Institute of Imaging and Biomedical Photonics</div>\n\t\t<div class=\"level pt-2\">\n\t\t\t<u>Engineering, manufacturing and construction</u>\n\t\t\t<u>Master</u>\n\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t</div>\n\t\t<div class=\"pt-3 pb-4\">\n\t\t\t<span class=\"bages\">\n\t\t\t\t\t\t\t\t<span class=\"school-tag\"><i class=\"bi bi-geo\"></i>Northern Taiwan</span>\n\t\t\t\t\n\t\t\t\t\t\t\t\t<span class=\"school-tag\"><i class=\"bi bi-translate\"></i>Taught in Chinese</span>\n\t\t\t\t\n\t\t\t\t\t\t\t\t<span class=\"badge\">National University</span>\n\t\t\t\t\t\t\t</span>\n\t\t</div>\n\t\t<div class=\"school-btn px-0 col-12 pb-3\">\n\t\t\t\t\t\t<a class=\"focus-button onw btn btn-details\" href=\"https://cop.nycu.edu.tw/en/index.html\" target=\"_blank\" rel=\"noreferrer noopener\" name=\"National Yang Ming Chiao Tung University\" title=\"229 Institute of Imaging and Biomedical Photonics website\">\n\t\t\t\t<span>WEBSITE</span>\n\t\t\t\t<i class=\"bi bi-box-arrow-up-right\"></i>\n\t\t\t</a>\n\t\t\t\t\t\t\t\t\t<a class=\"focus-button mailto btn btn-details\" href=\"https://www.studyintaiwan.org/how-to-apply/program?p=1#\" name=\"National Yang Ming Chiao Tung University\" title=\"229 Institute of Imaging and Biomedical Photonics email\">\n\t\t\t\t<span>CONTACT</span>\n\t\t\t\t<i class=\"bi bi-envelope text-green-b\"></i>\n\t\t\t</a>\n\t\t\t\t\t</div>\n\t</div>\n</div>\n<div class=\"item pb-5 row gx-0\">\n\t<div class=\"school-info col\">\n\t\t<div class=\"typename\">National Yang Ming Chiao Tung University</div>\n\t\t<div class=\"title\" data-id=\"2534\" data-code=\"99999096\">Arete Honors Program</div>\n\t\t<div class=\"level pt-2\">\n\t\t\t<u>Others</u>\n\t\t\t<u>Bachelor</u>\n\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t</div>\n\t\t<div class=\"pt-3 pb-4\">\n\t\t\t<span class=\"bages\">\n\t\t\t\t\t\t\t\t<span class=\"school-tag\"><i class=\"bi bi-geo\"></i>Northern Taiwan</span>\n\t\t\t\t\n\t\t\t\t\t\t\t\t<span class=\"school-tag\"><i class=\"bi bi-translate\"></i>Taught in Chinese</span>\n\t\t\t\t\n\t\t\t\t\t\t\t\t<span class=\"badge\">National University</span>\n\t\t\t\t\t\t\t</span>\n\t\t</div>\n\t\t<div class=\"school-btn px-0 col-12 pb-3\">\n\t\t\t\t\t\t<a class=\"focus-button onw btn btn-details\" href=\"https://aretehp.nycu.edu.tw/\" target=\"_blank\" rel=\"noreferrer noopener\" name=\"National Yang Ming Chiao Tung University\" title=\"Arete Honors Program website\">\n\t\t\t\t<span>WEBSITE</span>\n\t\t\t\t<i class=\"bi bi-box-arrow-up-right\"></i>\n\t\t\t</a>\n\t\t\t\t\t\t\t\t\t<a class=\"focus-button mailto btn btn-details\" href=\"https://www.studyintaiwan.org/how-to-apply/program?p=1#\" name=\"National Yang Ming Chiao Tung University\" title=\"Arete Honors Program email\">\n\t\t\t\t<span>CONTACT</span>\n\t\t\t\t<i class=\"bi bi-envelope text-green-b\"></i>\n\t\t\t</a>\n\t\t\t\t\t</div>\n\t</div>\n</div>\n<div class=\"item pb-5 row gx-0\">\n\t<div class=\"school-info col\">\n\t\t<div class=\"typename\">National Chung Hsing University</div>\n\t\t<div class=\"title\" data-id=\"350\" data-code=\"05121031\">Bachelor Program in Biotechnology</div>\n\t\t<div class=\"level pt-2\">\n\t\t\t<u>Natural sciences, mathematics and statistics</u>\n\t\t\t<u>Bachelor</u>\n\n\t\t\t\t\t\t<u><a href=\"https://www.studyintaiwan.org/how-to-apply/scholarship?q=c2NoPU5DSFUtMDAwNi0zNTA\" title=\"Bachelor Program in Biotechnology\">Scholarship : 1</a></u>\n\t\t\t\n\t\t\t\n\t\t\t\n\t\t</div>\n\t\t<div class=\"pt-3 pb-4\">\n\t\t\t<span class=\"bages\">\n\t\t\t\t\t\t\t\t<span class=\"school-tag\"><i class=\"bi bi-geo\"></i>Central Taiwan</span>\n\t\t\t\t\n\t\t\t\t\n\t\t\t\t\t\t\t\t<span class=\"badge\">National University</span>\n\t\t\t\t\t\t\t</span>\n\t\t</div>\n\t\t<div class=\"school-btn px-0 col-12 pb-3\">\n\t\t\t\t\t\t<a class=\"focus-button onw btn btn-details\" href=\"http://bpbiot.nchu.edu.tw/\" target=\"_blank\" rel=\"noreferrer noopener\" name=\"National Chung Hsing University\" title=\"Bachelor Program in Biotechnology website\">\n\t\t\t\t<span>WEBSITE</span>\n\t\t\t\t<i class=\"bi bi-box-arrow-up-right\"></i>\n\t\t\t</a>\n\t\t\t\t\t\t\t\t\t<a class=\"focus-button mailto btn btn-details\" href=\"https://www.studyintaiwan.org/how-to-apply/program?p=1#\" name=\"National Chung Hsing University\" title=\"Bachelor Program in Biotechnology email\">\n\t\t\t\t<span>CONTACT</span>\n\t\t\t\t<i class=\"bi bi-envelope text-green-b\"></i>\n\t\t\t</a>\n\t\t\t\t\t</div>\n\t</div>\n</div>\n";
+await runRegisters(db, { only: "studyintaiwan", now: new Date("2030-01-01T00:00:00Z"), fetchHtml: async () => taiwan });
+const tw = (await q(`select extracted x from ingestion_staging where external_ref like 'studyintaiwan:%' order by id`)).map(r => r.x);
+check("Taiwan programmes are read from the list page", tw.length === 2 && tw[0].title === "Institute of Imaging and Biomedical Photonics" && tw[0].degreeLevel === "master" && tw[0].applicationUrl === "https://cop.nycu.edu.tw/en/index.html" && tw[1].fieldSlug === "biochemistry", JSON.stringify(tw));
+const twp = await autoPublishAll(db, 60000);
+check("Taiwan is not held back by the register daily limit", twp.published >= 2, JSON.stringify(twp));
 console.log(`\n${total - bad}/${total} passed`);
 if (bad) process.exit(1);

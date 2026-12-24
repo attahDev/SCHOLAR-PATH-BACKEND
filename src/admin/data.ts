@@ -3,8 +3,8 @@ import { assertAdmin, CatalogError } from "../catalog/common.js";
 
 // Where a listing came from: a register import, the crawler, or typed in by hand.
 export const FROM_STAGING = `left join lateral (select origin, external_ref, extraction_confidence from ingestion_staging x where x.opportunity_id = o.id order by x.id limit 1) s on true`;
-export const SOURCE_SQL = `(case when s.external_ref like 'cricos:%' then 'cricos' when s.external_ref like 'scorecard:%' then 'scorecard' when s.origin = 'scraper' then 'crawler' when s.origin is null then 'manual' else s.origin end)`;
-export const SOURCE_LABEL: Record<string, string> = { cricos: "Australia register (CRICOS)", scorecard: "US College Scorecard", crawler: "Found by the crawler", manual: "Added by hand", import: "Imported file" };
+export const SOURCE_SQL = `(case when s.external_ref like 'cricos:%' then 'cricos' when s.external_ref like 'scorecard:%' then 'scorecard' when s.external_ref like 'studyintaiwan:%' then 'studyintaiwan' when s.origin = 'scraper' then 'crawler' when s.origin is null then 'manual' else s.origin end)`;
+export const SOURCE_LABEL: Record<string, string> = { cricos: "Australia register (CRICOS)", scorecard: "US College Scorecard", studyintaiwan: "Study in Taiwan", crawler: "Found by the crawler", manual: "Added by hand", import: "Imported file" };
 
 // What a complete listing has. Each expression is true when the listing HAS the detail.
 export const HAS: Record<string, string> = {

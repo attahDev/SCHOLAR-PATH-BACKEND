@@ -3,12 +3,14 @@ import { assertAdmin } from "../../catalog/common.js";
 import { normName } from "./maps.js";
 import { mapCricos, CRICOS_URL } from "./cricos.js";
 import { mapScorecardSchool, fetchScorecardPage } from "./scorecard.js";
+import { mapTaiwan, taiwanTotal, TAIWAN_URL } from "./taiwan.js";
+import { politeGet } from "../fetch.js";
 import type { Mapped, MapStats, ResolveUni } from "./types.js";
 import { syncExisting, toLight, type Light } from "./sync.js";
 
-export type Source = "cricos" | "scorecard";
-export const SOURCES: Source[] = ["cricos", "scorecard"];
-export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard" };
+export type Source = "cricos" | "scorecard" | "studyintaiwan";
+export const SOURCES: Source[] = ["cricos", "scorecard", "studyintaiwan"];
+export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", studyintaiwan: "Taiwan: Study in Taiwan programme list" };
 const FLAG = "register_imports";
 const EVERY_DAYS = 30;
 
@@ -20,7 +22,7 @@ const getFlag = async (db: Db): Promise<All> => (await db.query(`select value fr
 const putFlag = (db: Db, v: All) => db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [FLAG, JSON.stringify(v)]);
 const patch = async (db: Db, s: Source, p: Partial<State>) => { const all = await getFlag(db); all[s] = { ...all[s], ...p }; await putFlag(db, all); };
 
-export interface Deps { fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date }
+export interface Deps { fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date; fetchHtml?: (url: string) => Promise<string> }
 
 const keyFor = (s: Source) => (s === "scorecard" ? process.env.COLLEGE_SCORECARD_API_KEY ?? "" : "ok");
 
@@ -81,6 +83,28 @@ async function runScorecard(db: Db, d: Deps): Promise<{ last: Last; light: Light
   return { last: { rows: stats.rows, mapped: stats.mapped, staged, existing: mapped - staged, skipped: stats.skipped }, light };
 }
 
+async function runTaiwan(db: Db, d: Deps): Promise<{ last: Last; light: Light[] }> {
+  const get = d.fetchHtml ?? (async (u: string) => (await politeGet(u)).body);
+  const resolve = await resolver(db, "TW");
+  const stats: MapStats = { rows: 0, mapped: 0, skipped: {} };
+  let staged = 0, mapped = 0, failed = 0;
+  for (let p = 1, pages = 1; p <= pages; p++) {
+    let html: string;
+    try { html = await get(`${TAIWAN_URL}?p=${p}`).catch(() => get(`${TAIWAN_URL}?p=${p}`)); }
+    catch (e) {
+      if (p === 1 || ++failed > 10) throw e;
+      continue;
+    }
+    const items = mapTaiwan(html, p, resolve, stats);
+    if (p === 1) {
+      if (!items.length) throw new Error("Study in Taiwan returned no programmes. The page layout may have changed.");
+      pages = Math.min(500, Math.ceil(taiwanTotal(html) / 10) || 1);
+    }
+    staged += await stageBatch(db, items); mapped += items.length;
+  }
+  return { last: { rows: stats.rows, mapped: stats.mapped, staged, existing: mapped - staged, skipped: stats.skipped }, light: [] };
+}
+
 const running = new Set<Source>();
 
 export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Promise<Record<string, string>> {
@@ -92,9 +116,9 @@ export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Pr
     running.add(s);
     try {
       await patch(db, s, { startedAt: now.toISOString(), attemptAt: now.toISOString(), requested: false });
-      const { last, light } = s === "cricos" ? await runCricos(db, o) : await runScorecard(db, o);
+      const { last, light } = s === "cricos" ? await runCricos(db, o) : s === "scorecard" ? await runScorecard(db, o) : await runTaiwan(db, o);
       const { systemId } = await import("../auto.js");
-      const sync = await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
+      const sync = s === "studyintaiwan" ? {} : await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
       Object.assign(last, sync);
       await patch(db, s, { completedAt: new Date().toISOString(), error: null, last });
       out[s] = `staged ${last.staged}`;
