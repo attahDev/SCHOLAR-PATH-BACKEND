@@ -1,4 +1,4 @@
-update plan_limits set amount = 1000 where limit_key = 'recommendations' and plan_id = (select id from plans where code = 'free');
+delete from plan_limits where limit_key = 'recommendations' and plan_id = (select id from plans where code = 'free');
 
 insert into jobs (queue, type, payload)
 select 'decision', 'recompute_user', jsonb_build_object('userId', u.id)

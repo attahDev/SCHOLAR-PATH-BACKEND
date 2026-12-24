@@ -127,30 +127,35 @@ export async function saveDecision(db: Db, d: DecisionResult): Promise<void> {
     [d.userId, d.opportunityId, d.profileVersion, d.configVersion, d.eligibility, JSON.stringify(d.eligibilityDetail), JSON.stringify(d.fit), JSON.stringify(d.evidence), d.netCostEur, d.rankKey, d.excludedReason, d.costBasis, d.netCostMinEur]);
 }
 
-const CAP = 1000;
-const MAX = 2000;
+const FLOOR = 500;
 
-const LEVEL_OK = `coalesce((select p.target_degree_level from preferences p where p.user_id=$1) not in ('bachelor','master','phd') or o.degree_level not in ('bachelor','master','phd')
-  or o.degree_level = (select p.target_degree_level from preferences p where p.user_id=$1), true)`;
-const SKIPPED = `(exists (select 1 from pref_locations l where l.user_id=$1 and l.country_id=o.country_id and l.role='excluded')
-  or exists (select 1 from pref_fields f where f.user_id=$1 and f.field_id=o.field_id and f.role='excluded'))`;
-const COUNTRY = `exists (select 1 from pref_locations l where l.user_id=$1 and l.country_id=o.country_id and l.role<>'excluded')`;
-const FIELD = `exists (select 1 from pref_fields f where f.user_id=$1 and f.role<>'excluded' and (f.field_id=o.field_id
+const levelOk = (u: string) => `coalesce((select p.target_degree_level from preferences p where p.user_id=${u}) not in ('bachelor','master','phd') or o.degree_level not in ('bachelor','master','phd')
+  or o.degree_level = (select p.target_degree_level from preferences p where p.user_id=${u}), true)`;
+const skipped = (u: string) => `(exists (select 1 from pref_locations l where l.user_id=${u} and l.country_id=o.country_id and l.role='excluded')
+  or exists (select 1 from pref_fields f where f.user_id=${u} and f.field_id=o.field_id and f.role='excluded'))`;
+const inCountry = (u: string) => `exists (select 1 from pref_locations l where l.user_id=${u} and l.country_id=o.country_id and l.role<>'excluded')`;
+const inField = (u: string) => `exists (select 1 from pref_fields f where f.user_id=${u} and f.role<>'excluded' and (f.field_id=o.field_id
   or exists (select 1 from field_relations r where (r.field_a=f.field_id and r.field_b=o.field_id) or (r.field_b=f.field_id and r.field_a=o.field_id))))`;
+const fits = (u: string) => `(${levelOk(u)} and not ${skipped(u)} and ${inField(u)} and ${inCountry(u)})`;
 
 async function shortlist(db: Db, userId: string): Promise<number[]> {
-  return (await db.query(
+  const all = (await db.query(`select o.id from opportunities o where o.status='active' and ${fits("$1")} order by o.id`, [userId])).rows;
+  const rows = all.length ? all : (await db.query(
     `select o.id from opportunities o where o.status='active'
-      order by ${SKIPPED}, ${LEVEL_OK} desc, ${FIELD} desc, ${COUNTRY} desc, o.id limit ${CAP}`, [userId])).rows.map((r: any) => r.id);
+      order by ${skipped("$1")}, ${levelOk("$1")} desc, ${inField("$1")} desc, ${inCountry("$1")} desc, o.id limit ${FLOOR}`, [userId])).rows;
+  return rows.map((r: any) => r.id);
 }
 
 async function wanted(db: Db, userId: string, opportunityId: number): Promise<boolean> {
   const r = (await db.query(
     `select (select count(*) from decision_results d where d.user_id=$1)::int as n,
             exists (select 1 from decision_results d where d.user_id=$1 and d.opportunity_id=$2) as has,
-            (${LEVEL_OK} and not ${SKIPPED} and ${FIELD} and ${COUNTRY}) as fits
+            ${fits("$1")} as fits
        from opportunities o where o.id=$2`, [userId, opportunityId])).rows[0];
-  return !!r && (r.has || r.n < CAP || (r.fits && r.n < MAX));
+  if (!r) return false;
+  if (r.has || r.fits) return true;
+  if (r.n >= FLOOR) return false;
+  return !(await db.query(`select 1 from opportunities o where o.status='active' and ${fits("$1")} limit 1`, [userId])).rows.length;
 }
 
 export async function recomputeUser(db: Db, userId: string, now = new Date()): Promise<number> {
@@ -180,7 +185,8 @@ export async function catchUp(db: Db): Promise<number> {
     `select u.id from users u join user_profiles p on p.user_id = u.id
       where u.deleted_at is null
         and (select count(*) from decision_results d where d.user_id = u.id)
-          < least(${CAP}, (select count(*) from opportunities o where o.status='active'))`)).rows;
+          < coalesce(nullif((select count(*) from opportunities o where o.status='active' and ${fits("u.id")}), 0),
+              least(${FLOOR}, (select count(*) from opportunities o where o.status='active')))`)).rows;
   for (const u of rows) await queueUser(db, u.id);
   return rows.length;
 }
