@@ -81,6 +81,17 @@ async function liveOpportunity(db: Db, url: string): Promise<number | null> {
   return r.rows[0]?.id ?? null;
 }
 
+const SKIP = /(^|\.)(facebook|twitter|x|instagram|youtube|linkedin|tiktok|google|googletagmanager|dreamapply|hogeronderwijsregister)\.(com|be|ee)$/i;
+
+export function outbound(url: string, list: string): boolean {
+  try {
+    const x = new URL(url);
+    return /^https?:$/.test(x.protocol) && x.host !== new URL(list).host && !SKIP.test(x.hostname)
+      && !/^\/([a-z]{2}\/?)?$/i.test(x.pathname) && !/^\/ask\/?$/i.test(x.pathname)
+      && !JUNK.test(x.pathname) && !/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(x.pathname);
+  } catch { return false; }
+}
+
 async function discover(db: Db, w: any, page: Page, now: Date): Promise<number> {
   let urls: string[];
   const host = new URL(w.url).host;
@@ -91,7 +102,9 @@ async function discover(db: Db, w: any, page: Page, now: Date): Promise<number> 
       try { urls.push(...sitemapLinks((await politeGet(sm)).body).pages); } catch {}
     }
   } else urls = pageLinks(page.body, page.url);
+  const out = w.path_filter === "@out";
   const keep = urls.filter(u => {
+    if (out) return outbound(u, w.url);
     try { const x = new URL(u); return x.host === host && u !== w.url && (!w.path_filter || w.path_filter.split("|").some((f: string) => x.pathname.toLowerCase().includes(f.toLowerCase()))) && !JUNK.test(x.pathname) && !/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(x.pathname); }
     catch { return false; }
   }).slice(0, MAX_KIDS);
@@ -99,7 +112,7 @@ async function discover(db: Db, w: any, page: Page, now: Date): Promise<number> 
   for (const u of keep) {
     const r = await db.query(
       `insert into watch_pages (url, kind, school, country_iso2, source_type, state, tier) values ($1,'programme',$2,$3,$4,$5,$6) on conflict (url) do nothing returning id`,
-      [u, w.school, w.country_iso2, w.source_type, w.state, w.tier]);
+      [u, w.school, w.country_iso2, out ? "university" : w.source_type, w.state, w.tier]);
     if (r.rows[0]) added++;
   }
   return added;

@@ -10,7 +10,7 @@ import { claim, enqueue } from "../src/jobs.js";
 import { supply } from "../src/sources/supply.js";
 import { stageBatch } from "../src/sources/registers/run.js";
 import { autoPublish } from "../src/sources/auto.js";
-import { queueDue } from "../src/sources/watch.js";
+import { queueDue, outbound } from "../src/sources/watch.js";
 import { register } from "../src/auth/service.js";
 import { dashboardFor, catchUp } from "../src/decision/engine.js";
 import { processOne } from "../src/runner.js";
@@ -133,5 +133,8 @@ await db.query(`insert into watch_pages (url, kind, school, country_iso2, source
 await queueDue(db, new Date(), 20, "discover");
 const portal = Number((await q(`select count(*)::int n from jobs j join watch_pages w on w.id = (j.payload->>'pageId')::int where w.url like 'https://www.qualifax.ie/%'`))[0].n);
 check("the Irish course list is crawled early", portal === 20, String(portal));
+const list = "https://studyinestonia.ee/study/programmes/masters-programmes";
+check("course links to universities are followed", ["http://www.ut.ee/compsci", "https://taltech.ee/en/masters-programmes/law", "https://www.vives.be/en/applied/manned-aviation"].every(u => outbound(u, list)));
+check("other links on a list are ignored", !["https://studyinestonia.ee/living", "https://estonia.dreamapply.com/courses/course/1", "https://www.facebook.com/studyinestonia", "http://ut.ee/ask", "https://harno.ee/en", "mailto:study@taltech.ee"].some(u => outbound(u, list)));
 console.log(`${total - failures}/${total} passed`);
 if (failures) process.exit(1);
