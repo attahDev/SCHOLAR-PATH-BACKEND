@@ -11,6 +11,7 @@ import { aiProvider } from "../ai/llm.js";
 import { registerStatus } from "./registers/run.js";
 
 export const JUNK = /(^|\/)(news|newsroom|blog|events?|press|media|careers?|jobs|alumni|donat\w*|shop|login|contact|privacy|cookies?|gallery|photos?|videos?|calendar|staff|people|stories|tenders?)(\/|$|-)|televis/i;
+import { paused } from "./supply.js";
 import { autoConfig } from "./config.js";
 
 export interface Deps { llm: Llm | null; get?: (url: string) => Promise<Page>; now?: Date }
@@ -51,11 +52,12 @@ export async function queueDue(db: Db, now = new Date(), limit = 100, lane: "all
               dense_rank() over (partition by w.country_iso2 order by coalesce(w.tier, 2), w.school) school_rank
          from watch_pages w
         where w.status = 'active'
+          and not (w.kind = 'programme' and 'crawler:' || coalesce(w.country_iso2, '') = any($5::text[]))
           and ($4::text = 'all' or ($4::text = 'discover') = (w.kind <> 'programme'))
           and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - make_interval(days => $3::int))
           and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
      ) x
-     order by x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane])).rows;
+     order by x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane, await paused(db)])).rows;
   for (const r of rows) await enqueue(db, "ingest", "check_page", { pageId: r.id });
   return rows.length;
 }

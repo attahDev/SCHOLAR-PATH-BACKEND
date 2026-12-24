@@ -6,6 +6,9 @@ import { activate } from "../src/catalog/lifecycle.js";
 import { setPersonal } from "../src/profile/onboarding.js";
 import { addEducation } from "../src/profile/education.js";
 import { setFieldPreferences, setLocationPreferences } from "../src/profile/preferences.js";
+import { supply, setPaused } from "../src/sources/supply.js";
+import { stageBatch } from "../src/sources/registers/run.js";
+import { autoPublish } from "../src/sources/auto.js";
 import { register } from "../src/auth/service.js";
 import { dashboardFor, catchUp } from "../src/decision/engine.js";
 import { processOne } from "../src/runner.js";
@@ -90,6 +93,18 @@ check("the whole discipline shows, any country", family.every(id => seen.include
 check("accounting stays out of computing", !seen.includes(accounts));
 check("preferred countries come first", !family.includes(seen[0]));
 check("catch up still settles", await catchUp(db) === 0);
+await setPaused(db, admin, "crawler", "DE", false);
+const staged2 = await stageBatch(db, [{ ref: "cricos:test:1", uncertain: [], record: { type: "program", title: "Master of Paused", degreeLevel: "master", fieldSlug: "data-science", countryIso2: "AU",
+  university: { name: "Paused University", countryIso2: "AU" }, source: { url: "https://paused.example.edu/msc", type: "government" }, program: {}, requirements: [], deadlines: [] } } as any]);
+await setPaused(db, admin, "cricos", "AU", true);
+check("a paused country is not published", staged2 === 1 && (await autoPublish(db)).published === 0);
+const au = (await supply(db, admin)).rows.find((r: any) => r.source === "cricos" && r.iso === "AU");
+check("supply shows what is waiting", au?.waiting === 1 && au.live === 0 && au.paused === true, JSON.stringify(au));
+await setPaused(db, admin, "cricos", "AU", false);
+check("resuming publishes it", (await autoPublish(db)).published === 1);
+const after = (await supply(db, admin)).rows.find((r: any) => r.source === "cricos" && r.iso === "AU");
+check("supply moves it to live", after?.live === 1 && after.waiting === 0, JSON.stringify(after));
+await drain();
 const bundle = await loadOpportunityBundle(db, next.opportunityId);
 check("a total AUD fee becomes a yearly EUR fee", bundle.tuitionEur === 10000, String(bundle.tuitionEur));
 
