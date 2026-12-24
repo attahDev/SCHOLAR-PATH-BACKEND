@@ -11,5 +11,7 @@
   "aiPerDay": 150,
   "pageChars": 8000,
   "aiGapSeconds": 60,
-  "labelSchools": false
+  "labelSchools": false,
+  "registersPerDay": 50,
+  "slowCountries": ["AU", "US"]
 }

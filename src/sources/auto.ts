@@ -139,9 +139,16 @@ export async function autoPublishAll(db: Db, budgetMs = 240000): Promise<{ publi
 export async function autoPublish(db: Db, o: { min?: number; limit?: number; held?: number[] } = {}): Promise<{ published: number; skipped: number; waiting: number }> {
   const min = o.min ?? Number(process.env.AUTO_MIN_CONFIDENCE ?? 0.6);
   const sys = await systemId(db);
+  const done = Number((await db.query(`select count(*)::int n from ingestion_staging where origin = 'import' and status = 'published' and reviewed_at >= date_trunc('day', now())`)).rows[0].n);
   const rows = (await db.query(
-    `select id, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v from ingestion_staging where origin in ('scraper','import') and status = 'pending' and not (id = any($2::bigint[]))
-      order by row_number() over (partition by split_part(coalesce(external_ref, ''), ':', 1) order by id), id limit $1`, [o.limit ?? 500, o.held ?? []])).rows;
+    `select id, extracted, c, b, u, v from (
+       select x.*, row_number() over (partition by origin order by turn, id) nth from (
+         select id, origin, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v,
+                row_number() over (partition by split_part(coalesce(external_ref, ''), ':', 1) order by id) turn
+           from ingestion_staging where origin in ('scraper','import') and status = 'pending' and not (id = any($2::bigint[]))
+       ) x
+     ) y where origin = 'scraper' or nth <= $3
+      order by origin = 'import', nth, id limit $1`, [o.limit ?? 500, o.held ?? [], Math.max(0, autoConfig.registersPerDay - done)])).rows;
   let published = 0, skipped = 0, waiting = 0;
   for (const s of rows) {
     const bad = (s.v ?? []).length || (s.b ?? s.c ?? 0) < min || !TRUSTED.includes(s.extracted?.source?.type);

@@ -10,6 +10,7 @@ import { claim, enqueue } from "../src/jobs.js";
 import { supply } from "../src/sources/supply.js";
 import { stageBatch } from "../src/sources/registers/run.js";
 import { autoPublish } from "../src/sources/auto.js";
+import { queueDue } from "../src/sources/watch.js";
 import { register } from "../src/auth/service.js";
 import { dashboardFor, catchUp } from "../src/decision/engine.js";
 import { processOne } from "../src/runner.js";
@@ -111,5 +112,19 @@ check("course pages are read before site pages", (await claim(db, "ingest"))?.pa
 const bundle = await loadOpportunityBundle(db, next.opportunityId);
 check("a total AUD fee becomes a yearly EUR fee", bundle.tuitionEur === 10000, String(bundle.tuitionEur));
 
+await db.query(`delete from jobs`);
+await db.query(`update watch_pages set status = 'paused'`);
+await page("https://us.example.edu/msc", "programme");
+await db.query(`update watch_pages set country_iso2 = 'US' where url = 'https://us.example.edu/msc'`);
+const ke = await page("https://ke.example.edu/msc", "programme");
+await db.query(`update watch_pages set country_iso2 = 'KE' where id = $1`, [ke]);
+await queueDue(db, new Date(), 1, "read");
+check("other countries are crawled before the US", (await claim(db, "ingest"))?.payload.pageId === ke);
+await stageBatch(db, Array.from({ length: 60 }, (_, i) => ({ ref: `cricos:cap:${i}`, uncertain: [], record: { type: "program", title: `Master of Cap ${i}`, degreeLevel: "master", fieldSlug: "data-science", countryIso2: "AU",
+  university: { name: "Cap University", countryIso2: "AU" }, source: { url: `https://cap.example.edu/${i}`, type: "government" }, program: {}, requirements: [], deadlines: [] } })) as any);
+await autoPublish(db);
+await autoPublish(db);
+const today = Number((await q(`select count(*)::int n from ingestion_staging where origin = 'import' and status = 'published'`))[0].n);
+check("register publishing is capped per day", today === 50, String(today));
 console.log(`${total - failures}/${total} passed`);
 if (failures) process.exit(1);
