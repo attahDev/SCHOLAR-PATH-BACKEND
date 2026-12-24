@@ -1,6 +1,6 @@
 import type { Llm } from "./types.js";
 import { Gemini } from "./gemini.js";
-import { Groq } from "./groq.js";
+import { Groq, CRAWL } from "./groq.js";
 
 export type Provider = "groq" | "gemini";
 
@@ -11,10 +11,12 @@ export function aiProvider(): Provider | null {
   return null;
 }
 
-export function makeLlm(): Llm | null {
+export function makeLlm(models?: string[]): Llm | null {
   const p = aiProvider();
   if (!p) { console.warn("GROQ_API_KEY not set: the AI advisor and the crawler's page reading are off"); return null; }
-  if (p === "groq") { console.log("AI provider: Groq"); return new Groq(process.env.GROQ_API_KEY!, process.env.GROQ_MODEL || undefined); }
+  if (p === "groq") { console.log("AI provider: Groq"); return new Groq(process.env.GROQ_API_KEY!, process.env.GROQ_MODEL || models); }
   console.log("AI provider: Gemini (fallback)");
   return new Gemini(process.env.GEMINI_API_KEY!, process.env.GEMINI_MODEL || undefined);
 }
+
+export const makeCrawlLlm = () => makeLlm(CRAWL);

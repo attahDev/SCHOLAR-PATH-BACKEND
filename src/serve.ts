@@ -1,7 +1,7 @@
 import { connect } from "./pg.js";
 import { createApiServer } from "./api/server.js";
 import { makeSender } from "./notify/makeSender.js";
-import { makeLlm } from "./ai/llm.js";
+import { makeLlm, makeCrawlLlm } from "./ai/llm.js";
 import { countCalls, paced } from "./ai/usage.js";
 import { autoConfig } from "./sources/config.js";
 import { makeStore } from "./storage/s3.js";
@@ -20,6 +20,7 @@ if (process.env.BETA_PREMIUM_FREE) {
 }
 const emailReady = !!(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
 const llm = countCalls(db as any, makeLlm());
+const crawl = countCalls(db as any, makeCrawlLlm());
 const store = makeStore();
 const mail = makeSender();
 const runJobs = process.env.RUN_JOBS === "true";
@@ -27,8 +28,8 @@ createApiServer(db as any, { mail, llm, store, inviteOnly, emailReady }).listen(
   console.log(`API listening on :${port}`);
   console.log(`features: invite-only=${inviteOnly} email=${emailReady} ai=${!!llm} uploads=${!!store} billing=${!!process.env.PAYSTACK_SECRET_KEY} jobs=${runJobs}`);
   if (runJobs) {
-    pollLoop(db as any, 2000, { llm: paced(llm, autoConfig.aiGapSeconds * 1000) ?? undefined });
+    pollLoop(db as any, 2000, { llm: paced(crawl, autoConfig.aiGapSeconds * 1000) ?? undefined });
     nightlyLoop(db as any, mail, { llm });
-    autoLoop(db as any, llm ?? null);
+    autoLoop(db as any, crawl ?? null);
   }
 });

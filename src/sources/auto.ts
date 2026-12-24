@@ -221,6 +221,16 @@ export async function autoRound(db: Db, llm: Llm | null, o: { seed?: boolean; mi
   return { seeded, seedDone, seedTotal, discovered, queued, aiLeft: left, ...pub };
 }
 
+export async function drain(db: Db, until: number): Promise<number> {
+  let n = 0;
+  while (process.env.AUTO_PUBLISH !== "false" && Date.now() < until) {
+    const r = await autoPublishAll(db, until - Date.now());
+    n += r.published;
+    if (!r.published && !r.skipped) break;
+  }
+  return n;
+}
+
 export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
   for (;;) {
     let note: object;
@@ -234,6 +244,8 @@ export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
       if (seed && await seedDue(db)) wait = 3e5;
     } catch (e: any) { console.error("Auto round failed:", e?.message); note = { error: String(e?.message ?? e).slice(0, 300) }; }
     await db.query(`insert into app_flags (key, value) values ('auto_last_round', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ at: new Date().toISOString(), ai: !!llm, ...note })]).catch(() => {});
-    await new Promise(r => setTimeout(r, wait));
+    const next = Date.now() + wait;
+    await drain(db, next).catch(e => console.error("Publishing backlog failed:", e?.message));
+    await new Promise(r => setTimeout(r, Math.max(0, next - Date.now())));
   }
 }

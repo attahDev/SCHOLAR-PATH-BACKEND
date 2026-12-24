@@ -2,10 +2,13 @@ import { AiError, type Llm } from "./types.js";
 
 // Groq runs open models behind an OpenAI-style API.
 // Each model has its own daily allowance on the free plan. When one is used up, the next one takes over until tomorrow.
+export const CHAT = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"];
+export const CRAWL = [...CHAT, "qwen/qwen3.8-27b"];
+
 export class Groq implements Llm {
   private models: string[];
   private spent = new Map<string, string>();
-  constructor(private key: string, model: string | string[] = ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
+  constructor(private key: string, model: string | string[] = CHAT) {
     this.models = (Array.isArray(model) ? model : model.split(",")).map(m => m.trim()).filter(Boolean);
   }
 
@@ -28,6 +31,7 @@ export class Groq implements Llm {
         max_completion_tokens: max,
         // gpt-oss models think before answering and the thinking is billed as output, so keep it short.
         ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
+        ...(model.startsWith("qwen/") ? { reasoning_effort: "none" } : {}),
         ...(json ? { response_format: { type: "json_object" } } : {}),
       }),
       signal: AbortSignal.timeout(120000),
