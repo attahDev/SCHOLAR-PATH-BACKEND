@@ -6,7 +6,6 @@ import { queueDue } from "./watch.js";
 import { refreshStatus } from "../catalog/verification.js";
 import { aiLeft } from "../ai/usage.js";
 import { runRegisters } from "./registers/run.js";
-import { paused, stagedKey } from "./supply.js";
 import { autoConfig } from "./config.js";
 import type { Llm } from "../ai/types.js";
 
@@ -141,8 +140,8 @@ export async function autoPublish(db: Db, o: { min?: number; limit?: number; hel
   const min = o.min ?? Number(process.env.AUTO_MIN_CONFIDENCE ?? 0.6);
   const sys = await systemId(db);
   const rows = (await db.query(
-    `select id, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v from ingestion_staging where origin in ('scraper','import') and status = 'pending' and not (id = any($2::bigint[])) and not (${stagedKey("ingestion_staging")} = any($3::text[]))
-      order by row_number() over (partition by split_part(coalesce(external_ref, ''), ':', 1) order by id), id limit $1`, [o.limit ?? 500, o.held ?? [], await paused(db)])).rows;
+    `select id, extracted, extraction_confidence::float8 c, (raw_payload->>'baseConfidence')::float8 b, raw_payload->'uncertain' u, validation_errors v from ingestion_staging where origin in ('scraper','import') and status = 'pending' and not (id = any($2::bigint[]))
+      order by row_number() over (partition by split_part(coalesce(external_ref, ''), ':', 1) order by id), id limit $1`, [o.limit ?? 500, o.held ?? []])).rows;
   let published = 0, skipped = 0, waiting = 0;
   for (const s of rows) {
     const bad = (s.v ?? []).length || (s.b ?? s.c ?? 0) < min || !TRUSTED.includes(s.extracted?.source?.type);

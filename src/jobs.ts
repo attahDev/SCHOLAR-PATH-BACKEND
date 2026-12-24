@@ -11,7 +11,9 @@ export async function claim(db: Db, queue: Queue) {
   const r = await db.query(
     `update jobs set status = 'running', locked_at = now(), attempts = attempts + 1
       where id = (select id from jobs where queue = $1 and status = 'queued' and run_at <= now()
-                  order by (type = 'recompute_user') desc, run_at for update skip locked limit 1)
+                  order by (type = 'recompute_user') desc,
+                    exists (select 1 from watch_pages w where jobs.type = 'check_page' and w.id = (jobs.payload->>'pageId')::int and w.kind = 'programme') desc,
+                    run_at for update skip locked limit 1)
       returning id, type, payload, attempts, max_attempts`, [queue]);
   return r.rows[0] ?? null;
 }

@@ -37,11 +37,14 @@ export async function processOne(db: Db, queue: Queue, deps: RunDeps = {}): Prom
 export async function pollLoop(db: Db, ms = 2000, deps: RunDeps = {}): Promise<never> {
   await releaseStuck(db).catch(e => console.error("Releasing stuck jobs failed:", e?.message));
   await catchUp(db).catch(e => console.error("Catch up failed:", e?.message));
-  for (;;) {
-    let did = false;
-    for (const q of QUEUES) if (await processOne(db, q, deps).catch(() => false)) did = true;
-    if (!did) await new Promise(r => setTimeout(r, ms));
-  }
+  const lane = async (queues: Queue[]): Promise<never> => {
+    for (;;) {
+      let did = false;
+      for (const q of queues) if (await processOne(db, q, deps).catch(() => false)) did = true;
+      if (!did) await new Promise(r => setTimeout(r, ms));
+    }
+  };
+  return Promise.race([lane(["ingest"]), lane(QUEUES.filter(q => q !== "ingest"))]);
 }
 
 export async function nightlyLoop(db: Db, sender: Sender, deps: RunDeps = {}): Promise<never> {

@@ -6,7 +6,8 @@ import { activate } from "../src/catalog/lifecycle.js";
 import { setPersonal } from "../src/profile/onboarding.js";
 import { addEducation } from "../src/profile/education.js";
 import { setFieldPreferences, setLocationPreferences } from "../src/profile/preferences.js";
-import { supply, setPaused } from "../src/sources/supply.js";
+import { claim, enqueue } from "../src/jobs.js";
+import { supply } from "../src/sources/supply.js";
 import { stageBatch } from "../src/sources/registers/run.js";
 import { autoPublish } from "../src/sources/auto.js";
 import { register } from "../src/auth/service.js";
@@ -93,18 +94,20 @@ check("the whole discipline shows, any country", family.every(id => seen.include
 check("accounting stays out of computing", !seen.includes(accounts));
 check("preferred countries come first", !family.includes(seen[0]));
 check("catch up still settles", await catchUp(db) === 0);
-await setPaused(db, admin, "crawler", "DE", false);
-const staged2 = await stageBatch(db, [{ ref: "cricos:test:1", uncertain: [], record: { type: "program", title: "Master of Paused", degreeLevel: "master", fieldSlug: "data-science", countryIso2: "AU",
-  university: { name: "Paused University", countryIso2: "AU" }, source: { url: "https://paused.example.edu/msc", type: "government" }, program: {}, requirements: [], deadlines: [] } } as any]);
-await setPaused(db, admin, "cricos", "AU", true);
-check("a paused country is not published", staged2 === 1 && (await autoPublish(db)).published === 0);
+const staged2 = await stageBatch(db, [{ ref: "cricos:test:1", uncertain: [], record: { type: "program", title: "Master of Waiting", degreeLevel: "master", fieldSlug: "data-science", countryIso2: "AU",
+  university: { name: "Waiting University", countryIso2: "AU" }, source: { url: "https://waiting.example.edu/msc", type: "government" }, program: {}, requirements: [], deadlines: [] } } as any]);
 const au = (await supply(db, admin)).rows.find((r: any) => r.source === "cricos" && r.iso === "AU");
-check("supply shows what is waiting", au?.waiting === 1 && au.live === 0 && au.paused === true, JSON.stringify(au));
-await setPaused(db, admin, "cricos", "AU", false);
-check("resuming publishes it", (await autoPublish(db)).published === 1);
+check("supply shows what is waiting", staged2 === 1 && au?.waiting === 1 && au.live === 0, JSON.stringify(au));
+await autoPublish(db);
 const after = (await supply(db, admin)).rows.find((r: any) => r.source === "cricos" && r.iso === "AU");
 check("supply moves it to live", after?.live === 1 && after.waiting === 0, JSON.stringify(after));
 await drain();
+await db.query(`delete from jobs`);
+const page = async (url: string, kind: string) => (await q(`insert into watch_pages (url, kind, school, country_iso2, source_type) values ($1,$2,'S','DE','university') returning id`, [url, kind]))[0].id;
+await enqueue(db, "ingest", "check_page", { pageId: await page("https://s.example.edu/", "index") });
+const course = await page("https://s.example.edu/msc", "programme");
+await enqueue(db, "ingest", "check_page", { pageId: course });
+check("course pages are read before site pages", (await claim(db, "ingest"))?.payload.pageId === course);
 const bundle = await loadOpportunityBundle(db, next.opportunityId);
 check("a total AUD fee becomes a yearly EUR fee", bundle.tuitionEur === 10000, String(bundle.tuitionEur));
 

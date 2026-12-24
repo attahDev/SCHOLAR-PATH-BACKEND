@@ -1,13 +1,8 @@
 import type { Db } from "../db.js";
-import { assertAdmin, audit, CatalogError } from "../catalog/common.js";
-
-const FLAG = "paused";
+import { assertAdmin } from "../catalog/common.js";
 
 const origin = (s: string) => `case split_part(coalesce(${s}.external_ref, ''), ':', 1) when 'cricos' then 'cricos' when 'scorecard' then 'scorecard' when '' then case ${s}.origin when 'manual' then 'manual' else 'crawler' end else 'crawler' end`;
 const country = (s: string) => `upper(coalesce(${s}.extracted->>'countryIso2', ${s}.extracted->'university'->>'countryIso2', ''))`;
-export const stagedKey = (s: string) => `(${origin(s)}) || ':' || ${country(s)}`;
-
-export const paused = async (db: Db): Promise<string[]> => (await db.query(`select value from app_flags where key = $1`, [FLAG])).rows[0]?.value ?? [];
 
 export async function supply(db: Db, adminId: string) {
   await assertAdmin(db, adminId);
@@ -30,15 +25,5 @@ export async function supply(db: Db, adminId: string) {
        left join live l on l.source = k.source and l.iso = k.iso
        left join unread u on u.source = k.source and u.iso = k.iso
       order by coalesce(p.n, 0) + coalesce(l.n, 0) desc, coalesce(u.n, 0) desc, c.name`)).rows;
-  const off = new Set(await paused(db));
-  return { rows: rows.map((r: any) => ({ ...r, paused: off.has(`${r.source}:${r.iso}`) })) };
-}
-
-export async function setPaused(db: Db, adminId: string, source: string, iso: string, off: boolean): Promise<void> {
-  await assertAdmin(db, adminId);
-  if (!["cricos", "scorecard", "crawler"].includes(source) || !/^[A-Z]{2}$/.test(iso)) throw new CatalogError("INVALID", "Unknown source or country");
-  const set = new Set(await paused(db));
-  if (off) set.add(`${source}:${iso}`); else set.delete(`${source}:${iso}`);
-  await db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [FLAG, JSON.stringify([...set])]);
-  await audit(db, adminId, "supply", 0, { source, iso, paused: off });
+  return { rows };
 }
