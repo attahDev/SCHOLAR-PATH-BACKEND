@@ -126,7 +126,7 @@ export const extraRoutes = (docs: boolean): Route[] => [
     const program = (await db.query(`select duration_months, tuition_amount::float8 as tuition_amount, tuition_currency, tuition_period, language_of_instruction, delivery, study_mode, ects, application_fee::float8 as application_fee, application_fee_currency, outline from program_details where opportunity_id=$1`, [id])).rows[0] ?? null;
     const scholarship = (await db.query(`select funding_type, amount::float8 as amount, currency, amount_period, covers_tuition, covers_living, covers_accommodation, covers_travel, covers_insurance from scholarship_details where opportunity_id=$1`, [id])).rows[0] ?? null;
     const requirements = (await db.query(
-      `select r.id, r.kind, r.operator, r.value, r.strictness, r.original_text, coalesce(v.status = 'verified', false) as verified
+      `select r.id, r.kind, r.operator, r.value, r.strictness, r.original_text, r.inherited_from_school is not null as inherited, coalesce(v.status = 'verified', false) as verified
          from requirements r left join current_verification v on v.entity_type='requirement' and v.entity_id=r.id and v.field_name='value'
         where r.opportunity_id=$1 order by r.id`, [id])).rows;
     const flagged = (await db.query(

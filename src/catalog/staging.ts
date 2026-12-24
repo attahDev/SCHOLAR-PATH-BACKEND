@@ -3,6 +3,7 @@ import { assertAdmin, audit, CatalogError, slugify } from "./common.js";
 import { validateStaged } from "./validate.js";
 import { dedupeKey, findPotentialDuplicates } from "./dedupe.js";
 import { refreshStatus } from "./verification.js";
+import { inheritForOpportunity } from "./school-policy.js";
 
 const TIER: Record<string, number> = { university: 1, government: 2, scholarship_org: 3, admissions_portal: 4, intl_student_portal: 5, third_party: 6 };
 
@@ -88,5 +89,6 @@ export async function publishStaged(db: Db, stagingId: number, adminId: string):
   await db.query(`update ingestion_staging set status = 'published', reviewed_by = $2, reviewed_at = now(), opportunity_id = $3 where id = $1`, [stagingId, adminId, opp]);
   await audit(db, adminId, "opportunity", opp, { created_from_staging: stagingId, possibleDuplicates: possibleDuplicates.map(d => d.id) });
   await refreshStatus(db, opp);
+  await inheritForOpportunity(db, opp).catch(() => 0); // pick up the school's admissions rules, if it has been read
   return { opportunityId: opp, possibleDuplicates };
 }

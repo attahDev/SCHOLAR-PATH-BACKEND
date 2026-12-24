@@ -1,5 +1,6 @@
 import type { Db } from "../db.js";
 import { assertAdmin, CatalogError } from "../catalog/common.js";
+import { policySummary } from "../catalog/school-policy.js";
 
 // Where a listing came from: a register import, the crawler, or typed in by hand.
 export const FROM_STAGING = `left join lateral (select origin, external_ref, extraction_confidence from ingestion_staging x where x.opportunity_id = o.id order by x.id limit 1) s on true`;
@@ -69,11 +70,12 @@ export async function dataOverview(db: Db, adminId: string) {
   const bySource = (await db.query(`select ${SOURCE_SQL} as key, count(*)::int n, ${counts()} from opportunities o ${JOINS} where ${live} group by 1 order by n desc`)).rows
     .map((r: any) => ({ ...r, label: SOURCE_LABEL[r.key] ?? r.key }));
   const byCountry = (await db.query(`select c.iso2 as key, c.name as label, count(*)::int n, ${counts()} from opportunities o ${JOINS} where ${live} group by c.iso2, c.name order by n desc, c.name limit 40`)).rows;
-  const total = (await db.query(`select count(*)::int n, ${counts()} from opportunities o ${JOINS} where ${live}`)).rows[0];
+  const total = (await db.query(`select count(*)::int n, ${counts()}, count(*) filter (where exists (select 1 from requirements r where r.opportunity_id = o.id and r.inherited_from_school is not null))::int as from_policy from opportunities o ${JOINS} where ${live}`)).rows[0];
   const schools = (await db.query(
     `select count(*)::int n, count(*) filter (where website is not null)::int website, count(*) filter (where city is not null)::int city,
             count(*) filter (where admissions_url is not null)::int admissions_url, count(*) filter (where state is not null)::int state,
             count(*) filter (where ownership is not null)::int ownership, count(*) filter (where tier is not null)::int tier,
+            count(*) filter (where exists (select 1 from school_policy_pages p where p.university_id = universities.id))::int with_policy,
             count(*) filter (where exists (select 1 from opportunities o where o.university_id = universities.id and o.status = 'active'))::int with_live
        from universities`)).rows[0];
   const pages = (await db.query(`select kind, status, count(*)::int n from watch_pages group by kind, status order by kind, status`)).rows;
@@ -119,7 +121,8 @@ export async function schoolBrief(db: Db, adminId: string, id: number) {
   const pages = (await db.query(
     `select id, url, kind, status, last_checked_at, extracted_at, fail_count, last_error from watch_pages where school = $1 and country_iso2 = $2 order by kind, url limit 100`, [school.name, school.iso2])).rows;
   const missingFacts = SCHOOL_FACTS.filter(([k]) => school[k] == null || school[k] === "").map(([, label]) => label);
-  return { school, programmes, pages, missingFacts, live: programmes.filter((p: any) => p.status === "active").length };
+  const policy = await policySummary(db, id);
+  return { school, programmes, pages, missingFacts, policy, live: programmes.filter((p: any) => p.status === "active").length };
 }
 
 export async function listingBrief(db: Db, adminId: string, id: number) {
@@ -131,7 +134,7 @@ export async function listingBrief(db: Db, adminId: string, id: number) {
   const one = async (sql: string) => (await db.query(sql, [id])).rows[0] ?? null;
   const program = await one(`select * from program_details where opportunity_id = $1`);
   const scholarship = await one(`select * from scholarship_details where opportunity_id = $1`);
-  const requirements = (await db.query(`select id, kind, operator, value, strictness, original_text from requirements where opportunity_id = $1 order by id`, [id])).rows;
+  const requirements = (await db.query(`select id, kind, operator, value, strictness, original_text, inherited_from_school from requirements where opportunity_id = $1 order by id`, [id])).rows;
   const deadlines = (await db.query(`select id, type, opens_on, closes_on, intake, round, rolling, note from deadlines where opportunity_id = $1 order by closes_on nulls last, id`, [id])).rows;
   const source = row.source_id ? (await db.query(`select id, url, source_type, tier, domain, last_checked_at, status from sources where id = $1`, [row.source_id])).rows[0] ?? null : null;
   const provenance = (await db.query(

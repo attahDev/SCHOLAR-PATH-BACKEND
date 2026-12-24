@@ -9,6 +9,7 @@ import { extractRecord, notProgrammeReason } from "./extract.js";
 import { usageToday } from "../ai/usage.js";
 import { aiProvider } from "../ai/llm.js";
 import { registerStatus } from "./registers/run.js";
+import { checkPolicy, policyScore } from "./policy.js";
 
 export const JUNK = /(^|\/)(news|newsroom|blog|events?|press|media|careers?|jobs|alumni|donat\w*|shop|login|contact|privacy|cookies?|gallery|photos?|videos?|calendar|staff|people|stories|tenders?)(\/|$|-)|televis/i;
 import { autoConfig } from "./config.js";
@@ -46,16 +47,16 @@ export async function queueDue(db: Db, now = new Date(), limit = 100, lane: "all
   const days = autoConfig.pagesEveryDays;
   const rows = (await db.query(
     `select x.id from (
-       select w.id, w.last_checked_at, w.country_iso2,
+       select w.id, w.last_checked_at, w.country_iso2, (case when w.kind = 'policy' then 0 else 1 end) as prio,
               row_number() over (partition by w.country_iso2, w.school order by w.id) page_no,
               dense_rank() over (partition by w.country_iso2 order by coalesce(w.tier, 2), w.school) school_rank
          from watch_pages w
         where w.status = 'active'
-          and ($4::text = 'all' or ($4::text = 'discover') = (w.kind <> 'programme'))
+          and ($4::text = 'all' or ($4::text = 'discover') = (w.kind in ('index','sitemap')))
           and (w.last_checked_at is null or w.last_checked_at < $1::timestamptz - make_interval(days => $3::int))
           and not exists (select 1 from jobs j where j.queue = 'ingest' and j.type = 'check_page' and j.status in ('queued','running') and j.payload->>'pageId' = w.id::text)
      ) x
-     order by x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane])).rows;
+     order by x.prio, x.last_checked_at nulls first, x.page_no, x.school_rank, x.country_iso2, x.id limit $2`, [now.toISOString(), limit, days, lane])).rows;
   for (const r of rows) await enqueue(db, "ingest", "check_page", { pageId: r.id });
   return rows.length;
 }
@@ -91,11 +92,20 @@ async function discover(db: Db, w: any, page: Page, now: Date): Promise<number> 
       try { urls.push(...sitemapLinks((await politeGet(sm)).body).pages); } catch {}
     }
   } else urls = pageLinks(page.body, page.url);
-  const keep = urls.filter(u => {
+  const sameHost = (u: string) => { try { return new URL(u).host === host; } catch { return false; } };
+  const policies = urls.filter(sameHost).map(u => ({ u, s: policyScore(u) })).filter(x => x.s >= 2).sort((a, b) => b.s - a.s).map(x => x.u);
+  const keep = urls.filter(u => policyScore(u) < 2).filter(u => {
     try { const x = new URL(u); return x.host === host && u !== w.url && (!w.path_filter || w.path_filter.split("|").some((f: string) => x.pathname.toLowerCase().includes(f.toLowerCase()))) && !JUNK.test(x.pathname) && !/\.(pdf|jpe?g|png|gif|zip|docx?)$/i.test(x.pathname); }
     catch { return false; }
   }).slice(0, MAX_KIDS);
   let added = 0;
+  const have = Number((await db.query(`select count(*)::int n from watch_pages where kind = 'policy' and school = $1 and country_iso2 is not distinct from $2`, [w.school, w.country_iso2])).rows[0].n);
+  for (const u of policies.slice(0, Math.max(0, 3 - have))) {
+    const r = await db.query(
+      `insert into watch_pages (url, kind, school, country_iso2, source_type, state, tier) values ($1,'policy',$2,$3,$4,$5,$6) on conflict (url) do nothing returning id`,
+      [u, w.school, w.country_iso2, w.source_type, w.state, w.tier]);
+    if (r.rows[0]) added++;
+  }
   for (const u of keep) {
     const r = await db.query(
       `insert into watch_pages (url, kind, school, country_iso2, source_type, state, tier) values ($1,'programme',$2,$3,$4,$5,$6) on conflict (url) do nothing returning id`,
@@ -189,6 +199,8 @@ export async function checkPage(db: Db, id: number, deps: Deps): Promise<Outcome
     }
     return "failed";
   }
+
+  if (w.kind === "policy") return checkPolicy(db, w, htmlToText(page.body), deps.llm ?? null, now);
 
   if (w.kind !== "programme") {
     const added = await discover(db, w, page, now);
