@@ -1,4 +1,6 @@
+import type { Db } from "../db.js";
 import type { Llm } from "./types.js";
+import { withBackup } from "./backup.js";
 import { Gemini } from "./gemini.js";
 import { Groq, CRAWL } from "./groq.js";
 
@@ -19,4 +21,4 @@ export function makeLlm(models?: string[]): Llm | null {
   return new Gemini(process.env.GEMINI_API_KEY!, process.env.GEMINI_MODEL || undefined);
 }
 
-export const makeCrawlLlm = () => makeLlm(CRAWL);
+export const makeCrawlLlm = (db: Db) => withBackup(db, aiProvider() === "groq" ? makeLlm(CRAWL) : null) ?? makeLlm(CRAWL);

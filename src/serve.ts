@@ -20,7 +20,7 @@ if (process.env.BETA_PREMIUM_FREE) {
 }
 const emailReady = !!(process.env.BREVO_API_KEY && process.env.EMAIL_FROM);
 const llm = countCalls(db as any, makeLlm());
-const crawl = countCalls(db as any, makeCrawlLlm());
+const crawl = countCalls(db as any, makeCrawlLlm(db as any));
 const store = makeStore();
 const mail = makeSender();
 const runJobs = process.env.RUN_JOBS === "true";
