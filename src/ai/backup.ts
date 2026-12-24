@@ -23,8 +23,8 @@ async function add(db: Db, amount: number, total: number, daily: number): Promis
 
 export function withBackup(db: Db, main: Llm | null): Llm | null {
   const key = process.env.GEMINI_API_KEY;
-  const total = usd(process.env.GEMINI_BUDGET_USD, 0);
-  const daily = usd(process.env.GEMINI_DAILY_USD, 0.1);
+  const total = usd(process.env.GEMINI_BUDGET_USD, 2);
+  const daily = usd(process.env.GEMINI_DAILY_USD, total);
   if (!key || total <= 0 || daily <= 0) return main;
 
   const backup = async (sys: string, text: string, json?: boolean, max = 2048) => {
