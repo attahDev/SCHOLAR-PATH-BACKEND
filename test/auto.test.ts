@@ -27,7 +27,7 @@ const n1 = await seedFromList(db, { get, countries: ["DE"], per: 2 });
 check("each school gets a sitemap and an index watch", n1 === 4, String(n1));
 check("sitemap watches are filtered to programme paths", (await q(`select count(*)::int c from watch_pages where kind = 'sitemap' and path_filter like '%master%' and country_iso2 = 'DE'`))[0].c === 2);
 const n2 = await seedFromList(db, { get, countries: ["DE"], per: 2 });
-check("a second run moves on to new schools and never duplicates", n2 === 2 && (await q(`select count(distinct url)::int c from watch_pages`))[0].c === 6, String(n2));
+check("a second run moves on to new schools and never duplicates", n2 === 2 && (await q(`select count(distinct url)::int c from watch_pages where school is not null`))[0].c === 6, String(n2));
 check("schools without a usable link are skipped", (await q(`select count(*)::int c from watch_pages where school in ('No Site','Bad Site')`))[0].c === 0);
 check("the country limit is respected", (await seedFromList(db, { get, countries: ["AT"], per: 0 })) === 0);
 

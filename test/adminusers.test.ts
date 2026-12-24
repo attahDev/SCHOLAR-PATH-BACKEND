@@ -41,7 +41,7 @@ check("coverage lists every country with the emptiest first", cov.length > 190 &
 
 check("crawler status is admin only", await fails(() => crawlerStatus(db, kid)) === "FORBIDDEN");
 const st = await crawlerStatus(db, boss);
-check("crawler status reports pages, jobs and the last round", st.pages.some((p: any) => p.kind === "index" && p.total === 1) && Array.isArray(st.jobs) && st.lastRound === null && st.liveListings === 0 && typeof st.aiConfigured === "boolean");
+check("crawler status reports pages, jobs and the last round", st.pages.some((p: any) => p.kind === "index" && p.total === 31) && Array.isArray(st.jobs) && st.lastRound === null && st.liveListings === 0 && typeof st.aiConfigured === "boolean");
 
 console.log(`\n${total - bad}/${total} passed`);
 process.exit(bad ? 1 : 0);

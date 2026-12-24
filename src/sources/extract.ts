@@ -95,7 +95,7 @@ export async function extractRecord(llm: Llm, page: PageInfo, fields: string[]):
     if (page.logo) rec.university.logoUrl = page.logo;
     for (const k of ["website", "admissionsUrl"]) if (rec.university[k] && !/^https?:\/\//i.test(rec.university[k])) delete rec.university[k];
     if (page.school) rec.university.name = page.school;
-    if (page.countryIso2) rec.university.countryIso2 = page.countryIso2;
+    if (page.countryIso2 && (page.school || !rec.university.countryIso2)) rec.university.countryIso2 = page.countryIso2;
   } else if (page.countryIso2) rec.countryIso2 = page.countryIso2;
   if (rec.type === "scholarship" && page.school && !rec.providerName && !rec.university?.name) rec.providerName = page.school;
 

@@ -47,8 +47,8 @@ export async function queueDue(db: Db, now = new Date(), limit = 100, lane: "all
   const rows = (await db.query(
     `select x.id from (
        select w.id, w.last_checked_at, w.country_iso2,
-              row_number() over (partition by w.country_iso2, w.school order by w.id) page_no,
-              dense_rank() over (partition by w.country_iso2 order by coalesce(w.tier, 2), w.school) school_rank
+              (row_number() over (partition by w.country_iso2, w.school order by w.id) - 1) / (case when w.school is null then 20 else 1 end) + 1 page_no,
+              case when w.school is null then 0 else dense_rank() over (partition by w.country_iso2 order by coalesce(w.tier, 2), w.school) end school_rank
          from watch_pages w
         where w.status = 'active'
           and ($4::text = 'all' or ($4::text = 'discover') = (w.kind <> 'programme'))
