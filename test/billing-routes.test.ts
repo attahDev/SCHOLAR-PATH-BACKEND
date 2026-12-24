@@ -78,7 +78,7 @@ check("user can report an opportunity", (await call("POST", `/opportunities/${pu
 check("unknown report kind is rejected", (await call("POST", `/opportunities/${pub.opportunityId}/report`, { body: { kind: "nonsense" } })).status === 400);
 
 const dash = await call("GET", "/dashboard");
-check("free dashboard reports it is limited", dash.body.limited === true && dash.body.weeklyLimit === 5);
+check("free dashboard reports it is limited", dash.body.limited === true && dash.body.weeklyLimit === 1000);
 
 const ref = await call("GET", "/reference", { token: null });
 check("GET /reference is public and lists countries, fields and grading systems", ref.status === 200 && ref.body.countries.length > 10 && ref.body.fields.length > 5 && Array.isArray(ref.body.gradingSystems));

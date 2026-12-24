@@ -127,7 +127,7 @@ export async function saveDecision(db: Db, d: DecisionResult): Promise<void> {
     [d.userId, d.opportunityId, d.profileVersion, d.configVersion, d.eligibility, JSON.stringify(d.eligibilityDetail), JSON.stringify(d.fit), JSON.stringify(d.evidence), d.netCostEur, d.rankKey, d.excludedReason, d.costBasis, d.netCostMinEur]);
 }
 
-const CAP = 500;
+const CAP = 1000;
 const MAX = 2000;
 
 const LEVEL_OK = `coalesce((select p.target_degree_level from preferences p where p.user_id=$1) not in ('bachelor','master','phd') or o.degree_level not in ('bachelor','master','phd')

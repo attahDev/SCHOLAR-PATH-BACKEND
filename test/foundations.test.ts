@@ -11,7 +11,7 @@ const check = (name: string, ok: boolean, detail = "") => { total++; if (!ok) fa
 const db = new PGlite();
 const dir = fileURLToPath(new URL("../db/migrations", import.meta.url));
 const applied = await migrate(db as any, dir);
-check("migrations apply cleanly", applied.length === 33, JSON.stringify(applied));
+check("migrations apply cleanly", applied.length === 34, JSON.stringify(applied));
 check("migrations are idempotent", (await migrate(db as any, dir)).length === 0);
 
 const q = async (sql: string, p: any[] = []) => (await db.query(sql, p)).rows as any[];
@@ -65,14 +65,14 @@ check("past due drops to Free after grace", planForSubscription(pd, new Date("20
 check("paused is Free", planForSubscription({ ...pd, status: "paused" }, now) === "free");
 
 check("week starts on Monday (UTC)", periodStart("week", new Date("2026-09-30T12:00:00Z")) === "2026-09-28");
-let allowed = 0; for (let i = 0; i < 7; i++) if (await consume(db as any, free, "recommendations", 1, now)) allowed++;
-check("free user gets exactly 5 recommendations a week", allowed === 5, `allowed ${allowed}`);
+let allowed = 0; for (let i = 0; i < 1002; i++) if (await consume(db as any, free, "recommendations", 1, now)) allowed++;
+check("free user gets exactly 1000 recommendations a week", allowed === 1000, `allowed ${allowed}`);
 const u = await usage(db as any, free, "recommendations", now);
-check("usage reports 0 remaining", u.remaining === 0 && u.used === 5 && u.limit === 5);
+check("usage reports 0 remaining", u.remaining === 0 && u.used === 1000 && u.limit === 1000);
 check("limit resets next week", await consume(db as any, free, "recommendations", 1, new Date("2026-10-06T09:00:00Z")));
 check("premium is unlimited", (await usage(db as any, prem, "recommendations")).limit === null && await consume(db as any, prem, "recommendations", 100));
 const big = await mkUser("big@example.com");
-check("oversized single spend refused", !(await consume(db as any, big, "recommendations", 6, now)));
+check("oversized single spend refused", !(await consume(db as any, big, "recommendations", 1001, now)));
 
 await q(`update app_flags set value='true' where key='beta_premium_free'`);
 check("beta flag grants Premium to Free users", await can(db as any, free, "FEATURE_ADVANCED_MATCHING"));

@@ -51,7 +51,7 @@ const mkRoutes = (docs: boolean): Route[] => [
   route("POST", "/auth/change-password", async (db, u, req) => { const b = await body(req); await changePassword(db, u, b.currentPassword, b.newPassword); return ok(200, { changed: true }); }),
   route("GET", "/profile/completeness", async (db, u) => ok(200, await profileCompleteness(db, u, { documents: docs }))),
   route("GET", "/dashboard", async (db, u, _r, _p, q) => {
-    const wanted = Math.min(Number(q.get("limit") ?? 20) || 20, 100);
+    const wanted = Math.min(Number(q.get("limit") ?? 20) || 20, 1000);
     const cap = (await usage(db, u, "recommendations")).limit;
     const rows = await dashboardFor(db, u, cap == null ? wanted : Math.min(wanted, cap));
     const updating = (await db.query(`select 1 from jobs where queue='decision' and type='recompute_user' and status in ('queued','running') and payload->>'userId'=$1 limit 1`, [u])).rows.length > 0;
