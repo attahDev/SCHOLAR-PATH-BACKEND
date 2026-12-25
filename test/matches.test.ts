@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
@@ -11,7 +13,7 @@ import { supply } from "../src/sources/supply.js";
 import { stageBatch } from "../src/sources/registers/run.js";
 import { autoPublish } from "../src/sources/auto.js";
 import { queueDue, outbound } from "../src/sources/watch.js";
-import { mapDuo, mapMur, mapPolon, mapMonMaster, SECTORS } from "../src/sources/registers/eu.js";
+import { mapDuo, mapMur, mapPolon, mapMonMaster, mapUk, CAH, SECTORS } from "../src/sources/registers/eu.js";
 import { register } from "../src/auth/service.js";
 import { dashboardFor, catchUp } from "../src/decision/engine.js";
 import { processOne } from "../src/runner.js";
@@ -163,5 +165,12 @@ const fr = mapMonMaster('session;eta_uai;eta_nom;inm;mention;inmp;parcours;secte
 check("French masters are read for the latest year", fr.length === 2 && fr[0].record.title === "Master's in Informatique: Réseaux; sécurité" && fr[0].record.fieldSlug === "computer-science" && fr[1].record.fieldSlug === "cybersecurity", JSON.stringify(fr));
 const slugs = new Set((await q(`select slug from fields`)).map((r: any) => r.slug));
 check("French field codes all exist", Object.values(SECTORS).every(v => slugs.has(v)), Object.values(SECTORS).filter(v => !slugs.has(v)).join(","));
+const uk = mapUk(gunzipSync(readFileSync("data/uk.csv.gz")).toString("utf8"));
+check("the packed UK file is read", uk.items.length > 25000, JSON.stringify(uk.stats));
+check("UK subject codes all exist", Object.values(CAH).every(v => slugs.has(v)), Object.values(CAH).filter(v => !slugs.has(v)).join(","));
+await db.query(`update ingestion_staging set status = 'rejected' where status = 'pending'`);
+await stageBatch(db, uk.items.filter((_, i) => i % 1000 === 0));
+const gb = await autoPublish(db);
+check("UK courses publish", gb.published >= 20, JSON.stringify(gb));
 console.log(`${total - failures}/${total} passed`);
 if (failures) process.exit(1);

@@ -24,6 +24,20 @@ const MENTIONS: Array<[RegExp, string]> = [
   [/^CYBERSECURITE/, "cybersecurity"], [/^INTELLIGENCE ARTIFICIELLE/, "artificial-intelligence"], [/^SCIENCE DES DONNEES/, "data-science"],
 ];
 
+export const UK_FILE = process.env.UK_FILE ?? "data/uk.csv.gz";
+
+export const CAH: Record<string, string> = {
+  "01-01": "medicine", "02-02": "pharmacy", "02-04": "nursing", "02-05": "medicine-health", "02-06": "medicine-health", "03-01": "biology", "03-02": "sports-science-general",
+  "04-01": "psychology", "05-01": "veterinary-medicine", "06-01": "agriculture", "07-01": "physics", "07-02": "chemistry", "07-04": "natural-sciences", "09-01": "mathematics-statistics",
+  "10-01": "engineering", "10-03": "materials-engineering", "11-01": "computer-science", "13-01": "architecture-design", "15-01": "sociology", "15-02": "economics", "15-03": "political-science",
+  "15-04": "social-work", "16-01": "law", "17-01": "business", "19-01": "literature", "19-02": "modern-languages", "19-04": "modern-languages", "20-01": "history", "20-02": "philosophy",
+  "22-01": "education", "23-01": "arts-humanities", "24-01": "media-communication", "25-01": "fine-arts", "25-02": "theatre-performing-arts", "26-01": "geography",
+};
+const NARROWER: Record<string, RegExp> = {
+  "computer-science": /^(artificial-intelligence|data-science|cybersecurity)$/, engineering: /-engineering$/, "fine-arts": /^(graphic-design|music)$/,
+  medicine: /^dentistry$/, business: /^(accounting|finance|marketing)$/,
+};
+
 const PREFIX: Record<string, string> = { bachelor: "Bachelor's", master: "Master's", phd: "PhD" };
 const short = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 12);
 
@@ -106,6 +120,26 @@ export function mapMonMaster(text: string, resolve: ResolveUni = n => n): { item
   }
   stats.mapped = seen.size;
   return { items: [...seen.values()], stats };
+}
+
+export function mapUk(text: string, resolve: ResolveUni = n => n): { items: Mapped[]; stats: MapStats } {
+  const rows = table(text, "Discover Uni", ["ref", "uni", "award", "title", "subject", "url"]);
+  const stats: MapStats = { rows: rows.length, mapped: 0, skipped: {} };
+  const items: Mapped[] = [];
+  for (const r of rows) {
+    const broad = CAH[r["subject"].replace(/^CAH/, "").slice(0, 5)];
+    const narrow = words(r["title"]);
+    const field = broad && narrow && NARROWER[broad]?.test(narrow) ? narrow : broad ?? narrow;
+    if (!field) { bump(stats.skipped, "field not recognised"); continue; }
+    const url = /^https?:\/\/\S+$/.test(r["url"]) ? r["url"] : `https://discoveruni.gov.uk/#${r["ref"]}`;
+    const uni = resolve(r["uni"]), years = Number(r["years"]);
+    items.push({ ref: `uk:${r["ref"]}`, uncertain: ["no_deadline"], record: {
+      ...record("GB", "bachelor", field, r["title"], uni, url, years >= 1 && years <= 7 ? years * 12 : undefined),
+      title: `${r["award"] || "Bachelor's in"} ${r["title"]}`,
+    } });
+  }
+  stats.mapped = items.length;
+  return { items, stats };
 }
 
 export function mapPolon(rows: any[], resolve: ResolveUni = n => n): { items: Mapped[]; stats: MapStats } {
