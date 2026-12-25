@@ -3,13 +3,13 @@ import { assertAdmin } from "../../catalog/common.js";
 import { normName } from "./maps.js";
 import { mapCricos, CRICOS_URL } from "./cricos.js";
 import { mapScorecardSchool, fetchScorecardPage } from "./scorecard.js";
-import { mapDuo, mapMur, mapPolon, fetchPolonPage, DUO_URL, MUR_URL } from "./eu.js";
+import { mapDuo, mapMur, mapPolon, mapMonMaster, fetchPolonPage, DUO_URL, MUR_URL, MONMASTER_URL } from "./eu.js";
 import type { Mapped, MapStats, ResolveUni } from "./types.js";
 import { syncExisting, toLight, type Light } from "./sync.js";
 
-export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon";
-export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon"];
-export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes" };
+export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon" | "monmaster";
+export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon", "monmaster"];
+export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes", monmaster: "France: Mon Master" };
 const FLAG = "register_imports";
 const EVERY_DAYS = 30;
 
@@ -121,7 +121,7 @@ export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Pr
     try {
       await patch(db, s, { startedAt: now.toISOString(), attemptAt: now.toISOString(), requested: false });
       const { last, light } = s === "cricos" ? await runCricos(db, o) : s === "scorecard" ? await runScorecard(db, o)
-        : s === "duo" ? await runFile(db, o, DUO_URL, "NL", mapDuo) : s === "mur" ? await runFile(db, o, MUR_URL, "IT", mapMur) : await runPolon(db, o);
+        : s === "duo" ? await runFile(db, o, DUO_URL, "NL", mapDuo) : s === "mur" ? await runFile(db, o, MUR_URL, "IT", mapMur) : s === "monmaster" ? await runFile(db, o, MONMASTER_URL, "FR", mapMonMaster) : await runPolon(db, o);
       const { systemId } = await import("../auto.js");
       const sync = await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
       Object.assign(last, sync);

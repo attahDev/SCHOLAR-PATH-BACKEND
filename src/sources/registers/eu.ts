@@ -9,13 +9,28 @@ export const MUR_URL = process.env.MUR_URL
   ?? "https://dati-ustat.mur.gov.it/dataset/bed0c71e-9f86-4a0f-a266-963b6f7bbbd2/resource/c0e63906-7190-4568-892b-0cf399f56071/download/corsidilaurea_2010-2024.csv";
 export const POLON_URL = process.env.POLON_URL ?? "https://radon.nauka.gov.pl/opendata/polon/courses";
 
+export const MONMASTER_URL = process.env.MONMASTER_URL
+  ?? "https://data.enseignementsup-recherche.gouv.fr/api/explore/v2.1/catalog/datasets/fr-esr-mon_master/exports/csv";
+
+export const SECTORS: Record<string, string> = {
+  "01": "mathematics-statistics", "02": "physics", "03": "chemistry", "04": "mathematics-statistics", "05": "earth-science", "06": "biology", "10": "sports-science-general",
+  "11": "mechanical-engineering", "12": "civil-engineering", "13": "materials-engineering", "14": "computer-science", "15": "electrical-engineering", "16": "industrial-engineering",
+  "17": "linguistics", "19": "literature", "20": "literature", "21": "fine-arts", "22": "modern-languages", "23": "modern-languages", "24": "modern-languages",
+  "26": "philosophy", "27": "history", "28": "geography", "29": "architecture-design", "30": "anthropology", "31": "religious-studies", "32": "psychology", "33": "sociology",
+  "34": "education", "35": "media-communication", "36": "law", "37": "political-science", "38": "economics", "39": "business-administration", "40": "social-sciences",
+  "42": "mathematics-statistics", "43": "natural-sciences", "50": "theology", "61": "law", "62": "business", "63": "business", "64": "arts-humanities", "66": "social-sciences", "67": "arts-humanities", "68": "natural-sciences",
+};
+const MENTIONS: Array<[RegExp, string]> = [
+  [/^CYBERSECURITE/, "cybersecurity"], [/^INTELLIGENCE ARTIFICIELLE/, "artificial-intelligence"], [/^SCIENCE DES DONNEES/, "data-science"],
+];
+
 const PREFIX: Record<string, string> = { bachelor: "Bachelor's", master: "Master's", phd: "PhD" };
 const short = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 12);
 
 function table(text: string, name: string, required: string[]) {
   const first = text.slice(0, text.indexOf("\n"));
   const delim = first.split(";").length > first.split(",").length ? ";" : ",";
-  const all = delim === "," ? parseCsv(text) : text.replace(/^\uFEFF/, "").split(/\r?\n/).map(l => l.split(";").map(c => c.replace(/^"|"$/g, "")));
+  const all = parseCsv(text, delim);
   const headers = (all[0] ?? []).map(headerKey);
   const missing = required.filter(h => !headers.includes(h));
   if (missing.length) throw new Error(`The ${name} file does not look as expected. Missing columns: ${missing.join(", ")}. Found: ${headers.slice(0, 30).join(", ")}`);
@@ -68,6 +83,26 @@ export function mapMur(text: string, resolve: ResolveUni = n => n): { items: Map
     if (!field) { bump(stats.skipped, "field not recognised"); continue; }
     const ref = `mur:${r["ateneocod"]}:${short(`${cls}|${name.toLowerCase()}`)}`;
     seen.set(ref, { ref, uncertain: ["no_deadline"], record: record("IT", level, field, name, resolve(uni), `https://dati-ustat.mur.gov.it/dataset/metadati/resource/c0e63906-7190-4568-892b-0cf399f56071#${ref.slice(4)}`) });
+  }
+  stats.mapped = seen.size;
+  return { items: [...seen.values()], stats };
+}
+
+export function mapMonMaster(text: string, resolve: ResolveUni = n => n): { items: Mapped[]; stats: MapStats } {
+  const rows = table(text, "Mon Master", ["session", "eta uai", "eta nom", "inm", "mention", "secteur disci"]);
+  const latest = rows.reduce((m, r) => (r["session"] > m ? r["session"] : m), "");
+  const stats: MapStats = { rows: rows.length, mapped: 0, skipped: {} };
+  const seen = new Map<string, Mapped>();
+  for (const r of rows) {
+    if (r["session"] !== latest) { bump(stats.skipped, "earlier year"); continue; }
+    const uni = r["eta nom"], mention = r["mention"], code = r["inmp"] || r["inm"];
+    if (!uni || !mention || !code) { bump(stats.skipped, "missing code, name or institution"); continue; }
+    const field = MENTIONS.find(([re]) => re.test(mention))?.[1] ?? SECTORS[(r["secteur disci"] ?? "").padStart(2, "0")];
+    if (!field) { bump(stats.skipped, "field not recognised"); continue; }
+    const ref = `monmaster:${r["eta uai"]}:${code}`;
+    const name = r["parcours"] ? `${sentenceCase(mention)}: ${r["parcours"]}` : sentenceCase(mention);
+    seen.set(ref, { ref, uncertain: ["no_deadline"], record: record("FR", "master", field, name, resolve(uni),
+      `https://data.enseignementsup-recherche.gouv.fr/explore/dataset/fr-esr-mon_master#${r["eta uai"]}-${code}`, 24) });
   }
   stats.mapped = seen.size;
   return { items: [...seen.values()], stats };

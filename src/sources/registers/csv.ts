@@ -1,5 +1,5 @@
 // Small RFC 4180 reader. Header names are normalised so "Duration (Weeks)" is read as "duration weeks".
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, delim = ","): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], field = "", quoted = false;
   const s = text.replace(/^\uFEFF/, "");
@@ -8,7 +8,7 @@ export function parseCsv(text: string): string[][] {
     if (quoted) {
       if (c === '"') { if (s[i + 1] === '"') { field += '"'; i++; } else quoted = false; } else field += c;
     } else if (c === '"') quoted = true;
-    else if (c === ",") { row.push(field); field = ""; }
+    else if (c === delim) { row.push(field); field = ""; }
     else if (c === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
     else if (c !== "\r") field += c;
   }

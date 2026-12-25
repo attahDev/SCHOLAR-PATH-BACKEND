@@ -11,7 +11,7 @@ import { supply } from "../src/sources/supply.js";
 import { stageBatch } from "../src/sources/registers/run.js";
 import { autoPublish } from "../src/sources/auto.js";
 import { queueDue, outbound } from "../src/sources/watch.js";
-import { mapDuo, mapMur, mapPolon } from "../src/sources/registers/eu.js";
+import { mapDuo, mapMur, mapPolon, mapMonMaster, SECTORS } from "../src/sources/registers/eu.js";
 import { register } from "../src/auth/service.js";
 import { dashboardFor, catchUp } from "../src/decision/engine.js";
 import { processOne } from "../src/runner.js";
@@ -159,5 +159,9 @@ await db.query(`update ingestion_staging set status = 'rejected' where status = 
 await stageBatch(db, [...duo, ...mur, ...pl]);
 const eu = await autoPublish(db);
 check("European register courses publish even when the US and Australia cap is used up", eu.published === 3, JSON.stringify(eu));
+const fr = mapMonMaster('session;eta_uai;eta_nom;inm;mention;inmp;parcours;secteur_disci\n2025;A;Univ Lyon;1;DROIT;;;36\n2026;A;Univ Lyon;2;INFORMATIQUE;2-01;"Réseaux; sécurité";14\n2026;A;Univ Lyon;3;CYBERSECURITE;;;14\n').items;
+check("French masters are read for the latest year", fr.length === 2 && fr[0].record.title === "Master's in Informatique: Réseaux; sécurité" && fr[0].record.fieldSlug === "computer-science" && fr[1].record.fieldSlug === "cybersecurity", JSON.stringify(fr));
+const slugs = new Set((await q(`select slug from fields`)).map((r: any) => r.slug));
+check("French field codes all exist", Object.values(SECTORS).every(v => slugs.has(v)), Object.values(SECTORS).filter(v => !slugs.has(v)).join(","));
 console.log(`${total - failures}/${total} passed`);
 if (failures) process.exit(1);
