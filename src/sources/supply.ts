@@ -1,7 +1,7 @@
 import type { Db } from "../db.js";
 import { assertAdmin } from "../catalog/common.js";
 
-const origin = (s: string) => `case split_part(coalesce(${s}.external_ref, ''), ':', 1) when 'cricos' then 'cricos' when 'scorecard' then 'scorecard' when 'duo' then 'duo' when 'mur' then 'mur' when 'polon' then 'polon' when 'monmaster' then 'monmaster' when 'uk' then 'uk' when '' then case ${s}.origin when 'manual' then 'manual' else 'crawler' end else 'crawler' end`;
+const origin = (s: string) => `case split_part(coalesce(${s}.external_ref, ''), ':', 1) when 'cricos' then 'cricos' when 'scorecard' then 'scorecard' when 'duo' then 'duo' when 'mur' then 'mur' when 'polon' then 'polon' when 'monmaster' then 'monmaster' when 'uk' then 'uk' when 'susa' then 'susa' when '' then case ${s}.origin when 'manual' then 'manual' else 'crawler' end else 'crawler' end`;
 const country = (s: string) => `upper(coalesce(${s}.extracted->>'countryIso2', ${s}.extracted->'university'->>'countryIso2', ''))`;
 
 export async function supply(db: Db, adminId: string) {

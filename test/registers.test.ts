@@ -4,6 +4,7 @@ import { migrate } from "../src/migrate.js";
 import { parseCsv, readObjects } from "../src/sources/registers/csv.js";
 import { asced, cip, allMappedSlugs, normName } from "../src/sources/registers/maps.js";
 import { mapCricos } from "../src/sources/registers/cricos.js";
+import { mapSusa, readSusa } from "../src/sources/registers/sweden.js";
 import { mapScorecardSchool } from "../src/sources/registers/scorecard.js";
 import { runRegisters, isDue, registerStatus } from "../src/sources/registers/run.js";
 import { autoPublishAll } from "../src/sources/auto.js";
@@ -121,7 +122,7 @@ check("a register fee is marked to be confirmed", flags.some(f => f.field_name =
 check("the listings show as needing confirmation", (await q(`select count(*)::int n from opportunities where verification_status = 'needs_verification'`))[0].n === 8);
 
 // Next month: nothing is duplicated
-const later = new Date("2027-01-25T00:00:00Z");
+const later = new Date(Date.now() + 40 * 864e5);
 const r3 = await runRegisters(db, { now: later, fetchText: async () => csv });
 check("a monthly re-import adds nothing that is already there", r3.cricos === "staged 0", JSON.stringify(r3));
 check("and nothing is left waiting", (await q(`select count(*)::int n from ingestion_staging where origin = 'import' and status = 'pending'`))[0].n === 0);
@@ -152,6 +153,24 @@ const r5 = await runRegisters(db, { now: new Date("2029-01-01T00:00:00Z"), fetch
 const reg5 = (await registerStatus(db)).sources.find(x => x.source === "cricos")!.last!;
 check("a download with far fewer courses retires nothing", reg5.retired === 0 && /far fewer/.test(reg5.retireNote ?? ""), JSON.stringify(reg5));
 check("the other courses stay live", (await q(`select count(*)::int n from opportunities where id = any($1::int[]) and status = 'active'`, [[id1, id2]]))[0].n === 2);
+
+const words2 = (swe: string, eng: string) => ({ strings: [{ lang: "swe", value: swe }, { lang: "eng", value: eng }] });
+const pages: Record<string, any[]> = {
+  educationInfos: [
+    { id: "i1", content: { title: words2("Masterprogram i datavetenskap", "Master's Programme in Computer Science"), configuration: { code: "program" }, credits: { credits: 120 } } },
+    { id: "i2", content: { title: words2("Masterkurs", "Master course"), configuration: { code: "kurs" }, credits: { credits: 8 } } },
+  ],
+  educationProviders: [{ id: "p1", content: { name: words2("Uppsala universitet", "Uppsala University") } }],
+  educationEvents: [
+    { content: { education: "i1", providers: ["p1"], execution: { start: "2027-08-30" }, application: { last: "2027-01-15" }, languageOfInstructions: ["eng"], locations: [{ town: "Uppsala" }] } },
+    { content: { education: "i1", providers: ["p1"], execution: { start: "2020-08-30" } } },
+    { content: { education: "i2", providers: ["p1"], execution: { start: "2027-08-30" } } },
+  ],
+};
+const se = mapSusa(await readSusa(async kind => ({ items: pages[kind], pages: 1 })), n => n, new Date("2026-12-25"));
+check("Swedish master's programmes are kept and courses left out", se.items.length === 1, JSON.stringify(se.stats));
+const one = se.items[0].record;
+check("they carry the school, language and next deadline", one.university.name === "Uppsala University" && one.program.language === "English" && one.program.durationMonths === 24 && one.deadlines[0].closesOn === "2027-01-15" && one.fieldSlug === "computer-science", JSON.stringify(one));
 
 console.log(`\n${total - bad}/${total} passed`);
 if (bad) process.exit(1);
