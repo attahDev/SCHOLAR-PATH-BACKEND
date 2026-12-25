@@ -3,12 +3,13 @@ import { assertAdmin } from "../../catalog/common.js";
 import { normName } from "./maps.js";
 import { mapCricos, CRICOS_URL } from "./cricos.js";
 import { mapScorecardSchool, fetchScorecardPage } from "./scorecard.js";
+import { mapDuo, mapMur, mapPolon, fetchPolonPage, DUO_URL, MUR_URL } from "./eu.js";
 import type { Mapped, MapStats, ResolveUni } from "./types.js";
 import { syncExisting, toLight, type Light } from "./sync.js";
 
-export type Source = "cricos" | "scorecard";
-export const SOURCES: Source[] = ["cricos", "scorecard"];
-export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard" };
+export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon";
+export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon"];
+export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes" };
 const FLAG = "register_imports";
 const EVERY_DAYS = 30;
 
@@ -20,7 +21,7 @@ const getFlag = async (db: Db): Promise<All> => (await db.query(`select value fr
 const putFlag = (db: Db, v: All) => db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [FLAG, JSON.stringify(v)]);
 const patch = async (db: Db, s: Source, p: Partial<State>) => { const all = await getFlag(db); all[s] = { ...all[s], ...p }; await putFlag(db, all); };
 
-export interface Deps { fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date }
+export interface Deps { fetchPolon?: (token: string | null) => Promise<{ results: any[]; token: string | null }>; fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date }
 
 const keyFor = (s: Source) => (s === "scorecard" ? process.env.COLLEGE_SCORECARD_API_KEY ?? "" : "ok");
 
@@ -81,6 +82,33 @@ async function runScorecard(db: Db, d: Deps): Promise<{ last: Last; light: Light
   return { last: { rows: stats.rows, mapped: stats.mapped, staged, existing: mapped - staged, skipped: stats.skipped }, light };
 }
 
+async function finish(db: Db, items: Mapped[], stats: MapStats): Promise<{ last: Last; light: Light[] }> {
+  if (!items.length) throw new Error(`No courses could be read from ${stats.rows} rows: ${JSON.stringify(stats.skipped)}`);
+  const staged = await stageBatch(db, items);
+  return { last: { rows: stats.rows, mapped: stats.mapped, staged, existing: items.length - staged, skipped: stats.skipped }, light: toLight(items) };
+}
+
+async function runFile(db: Db, d: Deps, url: string, iso: string, map: (t: string, r: ResolveUni) => { items: Mapped[]; stats: MapStats }) {
+  const get = d.fetchText ?? (async (u: string) => { const r = await fetch(u, { signal: AbortSignal.timeout(120000) }); if (!r.ok) throw new Error(`Download failed (${r.status})`); return r.text(); });
+  const { items, stats } = map(await get(url), await resolver(db, iso));
+  return finish(db, items, stats);
+}
+
+async function runPolon(db: Db, d: Deps) {
+  const page = d.fetchPolon ?? fetchPolonPage, sleep = d.sleep ?? ((ms: number) => new Promise(r => setTimeout(r, ms)));
+  const rows: any[] = [];
+  for (let token: string | null = null, n = 0; n < 500; n++) {
+    const p: { results: any[]; token: string | null } = await page(token);
+    if (!p.results.length) break;
+    rows.push(...p.results);
+    token = p.token;
+    if (!token) break;
+    await sleep(500);
+  }
+  const { items, stats } = mapPolon(rows, await resolver(db, "PL"));
+  return finish(db, items, stats);
+}
+
 const running = new Set<Source>();
 
 export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Promise<Record<string, string>> {
@@ -92,7 +120,8 @@ export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Pr
     running.add(s);
     try {
       await patch(db, s, { startedAt: now.toISOString(), attemptAt: now.toISOString(), requested: false });
-      const { last, light } = s === "cricos" ? await runCricos(db, o) : await runScorecard(db, o);
+      const { last, light } = s === "cricos" ? await runCricos(db, o) : s === "scorecard" ? await runScorecard(db, o)
+        : s === "duo" ? await runFile(db, o, DUO_URL, "NL", mapDuo) : s === "mur" ? await runFile(db, o, MUR_URL, "IT", mapMur) : await runPolon(db, o);
       const { systemId } = await import("../auto.js");
       const sync = await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
       Object.assign(last, sync);

@@ -61,4 +61,40 @@ export function cip(value: string): string | null {
   return CIP4[code] ?? CIP2[code.slice(0, 2)] ?? null;
 }
 
-export const allMappedSlugs = () => [...new Set([...Object.values(ASCED_NARROW), ...Object.values(ASCED_BROAD), ...Object.values(CIP4), ...Object.values(CIP2)])];
+const ISCEDF: Record<string, string> = {
+  "0211": "film-media", "0212": "graphic-design", "0213": "fine-arts", "0214": "fine-arts", "0215": "music", "0221": "theology", "0222": "history", "0223": "philosophy",
+  "0231": "modern-languages", "0232": "literature", "0311": "economics", "0312": "political-science", "0313": "psychology", "0314": "sociology", "0321": "journalism", "0322": "library-information-science",
+  "0411": "accounting", "0412": "finance", "0413": "business-administration", "0414": "marketing", "0511": "biology", "0512": "biochemistry", "0521": "environmental-science",
+  "0531": "chemistry", "0532": "earth-science", "0533": "physics", "0541": "mathematics-statistics", "0542": "statistics", "0612": "information-systems", "0613": "software-engineering",
+  "0711": "chemical-engineering", "0712": "environmental-engineering", "0713": "electrical-engineering", "0714": "electrical-engineering", "0715": "mechanical-engineering", "0716": "automotive-engineering",
+  "0724": "mining-engineering", "0731": "architecture", "0732": "civil-engineering", "0821": "forestry", "0831": "fisheries", "0841": "veterinary-medicine",
+  "0911": "dentistry", "0912": "medicine", "0913": "nursing", "0915": "physiotherapy", "0916": "pharmacy", "0923": "social-work", "1013": "hospitality-management", "1015": "tourism-management",
+};
+const ISCEDF_BROAD: Record<string, string> = {
+  "01": "education", "02": "arts-humanities", "03": "social-sciences", "04": "business", "05": "natural-sciences", "06": "computer-science",
+  "07": "engineering", "08": "agriculture", "09": "medicine-health", "10": "tourism-hospitality",
+};
+export function iscedf(value: string): string | null {
+  const code = value.match(/^\s*(\d{2,4})/)?.[1] ?? "";
+  return ISCEDF[code] ?? ISCEDF_BROAD[code.slice(0, 2)] ?? null;
+}
+
+const WORDS: Array<[RegExp, string]> = [
+  [/artificial intelligence|intelligenza artificiale/, "artificial-intelligence"], [/data science|scienza dei dati/, "data-science"], [/cyber/, "cybersecurity"],
+  [/informatic|computer|software|ict\b/, "computer-science"], [/biomedic/, "biomedical-engineering"], [/civil|civiel/, "civil-engineering"], [/mechanical|meccanica|werktuigbouw/, "mechanical-engineering"],
+  [/electric|elettr|elektro|electronic/, "electrical-engineering"], [/chemical engineering|ingegneria chimica/, "chemical-engineering"], [/engineering|ingegneria|techniek|technology|technologie/, "engineering"],
+  [/architect|architettura|bouwkunde/, "architecture"], [/nursing|infermier|verpleeg/, "nursing"], [/pharmac|farmac/, "pharmacy"], [/dentist|odontoiatr|tandheel/, "dentistry"], [/veterinar|diergeneeskunde/, "veterinary-medicine"],
+  [/medicin|medicina|geneeskunde/, "medicine"], [/physiotherap|fisioterap|fysiotherap/, "physiotherapy"], [/health|sanit|salute|gezondheid/, "medicine-health"], [/psycholog|psicolog/, "psychology"],
+  [/law\b|giurisprudenza|giuridic|recht/, "law"], [/account|contabil/, "accounting"], [/financ|finanz/, "finance"], [/marketing/, "marketing"], [/econom/, "economics"],
+  [/business|management|gestion|aziend|bedrijfs/, "business-administration"], [/statisti/, "statistics"], [/mathemat|matematic|wiskunde/, "mathematics-statistics"], [/physic|fisica|natuurkunde/, "physics"],
+  [/chemistry|chimic|scheikunde/, "chemistry"], [/biotech|biolog/, "biology"], [/environment|ambient|milieu/, "environmental-science"], [/agricult|agrari|landbouw/, "agriculture"],
+  [/education|formazione|educazione|pedagog|leraar|onderwijs/, "education"], [/histor|storia|geschiedenis/, "history"], [/philosoph|filosofia|wijsbegeerte/, "philosophy"],
+  [/language|lingue|linguist|taal/, "modern-languages"], [/letter|literature/, "literature"], [/communicat|comunicazione/, "communication-studies"], [/music|musica|muziek/, "music"],
+  [/design|disegno/, "graphic-design"], [/arts?\b|arti\b|kunst/, "fine-arts"], [/touris|turism/, "tourism-management"], [/politic|politich/, "political-science"], [/sociolog|social|sociali/, "social-sciences"],
+];
+export function words(value: string): string | null {
+  const s = value.toLowerCase();
+  return WORDS.find(([re]) => re.test(s))?.[1] ?? null;
+}
+
+export const allMappedSlugs = () => [...new Set([...Object.values(ISCEDF), ...Object.values(ISCEDF_BROAD), ...WORDS.map(w => w[1]),...Object.values(ASCED_NARROW), ...Object.values(ASCED_BROAD), ...Object.values(CIP4), ...Object.values(CIP2)])];
