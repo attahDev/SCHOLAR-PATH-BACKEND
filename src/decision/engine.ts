@@ -193,7 +193,7 @@ export async function catchUp(db: Db): Promise<number> {
 
 export async function dashboardFor(db: Db, userId: string, limit = 20) {
   return (await db.query(
-    `select dr.*, o.title, o.type, o.country_id, o.degree_level, u.name as university, u.city, u.logo_url, c.name as country,
+    `select dr.*, o.title, o.title_en, o.type, o.country_id, o.degree_level, u.name as university, u.city, u.logo_url, c.name as country,
             pd.duration_months, pd.tuition_amount::float8 as tuition_amount, pd.tuition_currency, pd.tuition_period,
             exists (select 1 from saved_opportunities s where s.user_id = dr.user_id and s.opportunity_id = dr.opportunity_id) as saved
        from decision_results dr join opportunities o on o.id = dr.opportunity_id join countries c on c.id = o.country_id

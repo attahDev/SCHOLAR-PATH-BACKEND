@@ -100,12 +100,12 @@ export const extraRoutes = (docs: boolean): Route[] => [
     const limit = Math.min(Number(q.get("limit") ?? 20) || 20, 50), offset = Math.max(Number(q.get("offset") ?? 0) || 0, 0);
     const filters = [q.get("q"), q.get("country"), q.get("type"), q.get("level")];
     const where = `o.status='active'
-          and ($1::text is null or o.title ilike '%'||$1||'%' or f.name ilike '%'||$1||'%' or u.name ilike '%'||$1||'%')
+          and ($1::text is null or o.title ilike '%'||$1||'%' or o.title_en ilike '%'||$1||'%' or f.name ilike '%'||$1||'%' or u.name ilike '%'||$1||'%')
           and ($2::text is null or c.iso2=$2) and ($3::text is null or o.type=$3) and ($4::text is null or o.degree_level=$4)`;
     const from = `opportunities o join countries c on c.id=o.country_id join fields f on f.id=o.field_id
          left join universities u on u.id=o.university_id left join program_details pd on pd.opportunity_id=o.id`;
     const rows = (await db.query(
-      `select o.id, o.title, o.type, o.degree_level, o.sponsored, o.sponsor_label, o.verification_status, c.name as country, c.iso2, f.name as field,
+      `select o.id, o.title, o.title_en, o.type, o.degree_level, o.sponsored, o.sponsor_label, o.verification_status, c.name as country, c.iso2, f.name as field,
               u.name as university, u.city, u.logo_url, pd.duration_months, pd.tuition_amount::float8 as tuition_amount, pd.tuition_currency, pd.tuition_period, pd.language_of_instruction,
               exists (select 1 from saved_opportunities s where s.user_id=$7 and s.opportunity_id=o.id) as saved
          from ${from} where ${where} order by o.title, o.id limit $5 offset $6`,

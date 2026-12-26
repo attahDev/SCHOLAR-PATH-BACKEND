@@ -16,7 +16,7 @@ export async function unsaveOpportunity(db: Db, userId: string, opportunityId: n
 
 export async function listSaved(db: Db, userId: string) {
   return (await db.query(
-    `select o.id, o.title, o.type, o.country_id, s.saved_at, dr.eligibility, dr.fit, dr.net_cost_eur
+    `select o.id, o.title, o.title_en, o.type, o.country_id, s.saved_at, dr.eligibility, dr.fit, dr.net_cost_eur
        from saved_opportunities s join opportunities o on o.id = s.opportunity_id
        left join decision_results dr on dr.user_id = s.user_id and dr.opportunity_id = s.opportunity_id
       where s.user_id = $1 order by s.saved_at desc`, [userId])).rows;
