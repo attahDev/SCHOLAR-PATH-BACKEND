@@ -5,6 +5,7 @@ import { parseCsv, readObjects } from "../src/sources/registers/csv.js";
 import { asced, cip, allMappedSlugs, normName } from "../src/sources/registers/maps.js";
 import { mapCricos } from "../src/sources/registers/cricos.js";
 import { mapSusa, readSusa } from "../src/sources/registers/sweden.js";
+import { mapKonfo, readKonfo } from "../src/sources/registers/finland.js";
 import { mapScorecardSchool } from "../src/sources/registers/scorecard.js";
 import { runRegisters, isDue, registerStatus } from "../src/sources/registers/run.js";
 import { autoPublishAll } from "../src/sources/auto.js";
@@ -168,6 +169,8 @@ const pages: Record<string, any[]> = {
   ],
 };
 const se = mapSusa(await readSusa(async kind => ({ items: pages[kind], pages: 1 })), n => n, new Date("2026-12-25"));
+const fi = mapKonfo(await readKonfo(async () => ({ total: 1, hits: [{ nimi: { fi: "Tietojenkäsittelytiede" }, opintojenLaajuusNumero: 120, toteutukset: [{ toteutusOid: "1.2.3", toteutusNimi: { en: "Master's Programme in Computer Science" }, oppilaitosNimi: { fi: "Helsingin yliopisto", en: "University of Helsinki" } }] }] }))).items;
+check("Finnish programmes are read", fi.length === 1 && fi[0].record.degreeLevel === "master" && fi[0].record.university.name === "University of Helsinki" && fi[0].record.program.durationMonths === 24, JSON.stringify(fi));
 check("Swedish master's programmes are kept and courses left out", se.items.length === 1, JSON.stringify(se.stats));
 const one = se.items[0].record;
 check("they carry the school, language and next deadline", one.university.name === "Uppsala University" && one.program.language === "English" && one.program.durationMonths === 24 && one.deadlines[0].closesOn === "2027-01-15" && one.fieldSlug === "computer-science", JSON.stringify(one));
