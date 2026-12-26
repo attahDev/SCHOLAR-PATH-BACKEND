@@ -6,6 +6,7 @@ import { asced, cip, allMappedSlugs, normName } from "../src/sources/registers/m
 import { mapCricos } from "../src/sources/registers/cricos.js";
 import { mapSusa, readSusa } from "../src/sources/registers/sweden.js";
 import { mapKonfo, readKonfo } from "../src/sources/registers/finland.js";
+import { mapWahl, readWahl } from "../src/sources/registers/austria.js";
 import { mapScorecardSchool } from "../src/sources/registers/scorecard.js";
 import { runRegisters, isDue, registerStatus } from "../src/sources/registers/run.js";
 import { autoPublishAll } from "../src/sources/auto.js";
@@ -171,6 +172,10 @@ const pages: Record<string, any[]> = {
 const se = mapSusa(await readSusa(async kind => ({ items: pages[kind], pages: 1 })), n => n, new Date("2026-12-25"));
 const fi = mapKonfo(await readKonfo(async () => ({ total: 1, hits: [{ nimi: { fi: "Tietojenkäsittelytiede" }, opintojenLaajuusNumero: 120, toteutukset: [{ toteutusOid: "1.2.3", toteutusNimi: { en: "Master's Programme in Computer Science" }, oppilaitosNimi: { fi: "Helsingin yliopisto", en: "University of Helsinki" } }] }] }))).items;
 check("Finnish programmes are read", fi.length === 1 && fi[0].record.degreeLevel === "master" && fi[0].record.university.name === "University of Helsinki" && fi[0].record.program.durationMonths === 24, JSON.stringify(fi));
+const card = (name: string, uni: string, kind: string, slug: string) => `<h2>${name}</h2><p>${uni}</p><p><strong>${kind} &raquo; Wien</strong></p><a href="/studien/ingenieurwissenschaften/${slug}.de.html">Mehr</a>`;
+const listing = `<h2>Filterkriterien</h2><select><option>Universit&auml;t Wien</option></select>${card("Informatik", "Universit&#228;t Salzburg", "Masterstudium", "36-informatik")}${card("Architektur", "Universit&#228;t Innsbruck", "Bachelorstudium", "60-architektur")}${card("Recht", "Universit&#228;t Wien", "Universit&auml;tslehrgang", "7-recht")}`;
+const at = mapWahl(await readWahl(async () => listing)).items;
+check("Austrian listings are read without doctorates or short courses", at.length === 2 && at[0].record.title === "Master's in Informatik" && at[0].record.fieldSlug === "computer-science", JSON.stringify(at));
 check("Swedish master's programmes are kept and courses left out", se.items.length === 1, JSON.stringify(se.stats));
 const one = se.items[0].record;
 check("they carry the school, language and next deadline", one.university.name === "Uppsala University" && one.program.language === "English" && one.program.durationMonths === 24 && one.deadlines[0].closesOn === "2027-01-15" && one.fieldSlug === "computer-science", JSON.stringify(one));
