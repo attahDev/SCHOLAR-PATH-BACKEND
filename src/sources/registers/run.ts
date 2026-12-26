@@ -9,13 +9,14 @@ import { mapDuo, mapMur, mapPolon, mapMonMaster, mapUk, fetchPolonPage, DUO_URL,
 import { readSusa, mapSusa, fetchSusaPage, type SusaPage } from "./sweden.js";
 import { politeGet } from "../fetch.js";
 import { readWahl, mapWahl, WAHL_URL, type WahlPage } from "./austria.js";
+import { mapDbh, fetchDbh, type DbhGet } from "./norway.js";
 import { readKonfo, mapKonfo, fetchKonfoPage, type KonfoPage } from "./finland.js";
 import type { Mapped, MapStats, ResolveUni } from "./types.js";
 import { syncExisting, toLight, type Light } from "./sync.js";
 
-export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon" | "monmaster" | "uk" | "susa" | "konfo" | "wahl";
-export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon", "monmaster", "uk", "susa", "konfo", "wahl"];
-export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes", monmaster: "France: Mon Master", uk: "United Kingdom: Discover Uni (HESA, CC BY 4.0)", susa: "Sweden: Susa-navet (Skolverket)", konfo: "Finland: Studyinfo (Opintopolku)", wahl: "Austria: studienwahl.at" };
+export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon" | "monmaster" | "uk" | "susa" | "konfo" | "wahl" | "dbh";
+export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon", "monmaster", "uk", "susa", "konfo", "wahl", "dbh"];
+export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes", monmaster: "France: Mon Master", uk: "United Kingdom: Discover Uni (HESA, CC BY 4.0)", susa: "Sweden: Susa-navet (Skolverket)", konfo: "Finland: Studyinfo (Opintopolku)", wahl: "Austria: studienwahl.at", dbh: "Norway: DBH (HK-dir, NLOD 2.0)" };
 const FLAG = "register_imports";
 const EVERY_DAYS = 30;
 
@@ -27,7 +28,7 @@ const getFlag = async (db: Db): Promise<All> => (await db.query(`select value fr
 const putFlag = (db: Db, v: All) => db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [FLAG, JSON.stringify(v)]);
 const patch = async (db: Db, s: Source, p: Partial<State>) => { const all = await getFlag(db); all[s] = { ...all[s], ...p }; await putFlag(db, all); };
 
-export interface Deps { fetchWahl?: WahlPage; fetchKonfo?: KonfoPage; fetchSusa?: SusaPage; fetchPolon?: (token: string | null) => Promise<{ results: any[]; token: string | null }>; fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date }
+export interface Deps { fetchDbh?: DbhGet; fetchWahl?: WahlPage; fetchKonfo?: KonfoPage; fetchSusa?: SusaPage; fetchPolon?: (token: string | null) => Promise<{ results: any[]; token: string | null }>; fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date }
 
 const keyFor = (s: Source) => (s === "scorecard" ? process.env.COLLEGE_SCORECARD_API_KEY ?? "" : "ok");
 
@@ -122,6 +123,11 @@ async function runWahl(db: Db, d: Deps) {
   return finish(db, items, stats);
 }
 
+async function runDbh(db: Db, d: Deps) {
+  const { items, stats } = mapDbh(await (d.fetchDbh ?? fetchDbh)(), await resolver(db, "NO"), (d.now ?? new Date()).getFullYear());
+  return finish(db, items, stats);
+}
+
 async function runKonfo(db: Db, d: Deps) {
   const sleep = d.sleep ?? ((ms: number) => new Promise(r => setTimeout(r, ms)));
   const { items, stats } = mapKonfo(await readKonfo(d.fetchKonfo ?? fetchKonfoPage, () => sleep(500)), await resolver(db, "FI"));
@@ -147,7 +153,7 @@ export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Pr
       await patch(db, s, { startedAt: now.toISOString(), attemptAt: now.toISOString(), requested: false });
       const { last, light } = s === "cricos" ? await runCricos(db, o) : s === "scorecard" ? await runScorecard(db, o)
         : s === "duo" ? await runFile(db, o, DUO_URL, "NL", mapDuo) : s === "mur" ? await runFile(db, o, MUR_URL, "IT", mapMur) : s === "uk" ? await runFile(db, { ...o, fetchText: o.fetchText ?? (async (p: string) => gunzipSync(await readFile(p)).toString("utf8")) }, UK_FILE, "GB", mapUk)
-        : s === "monmaster" ? await runFile(db, o, MONMASTER_URL, "FR", mapMonMaster) : s === "susa" ? await runSusa(db, o) : s === "konfo" ? await runKonfo(db, o) : s === "wahl" ? await runWahl(db, o) : await runPolon(db, o);
+        : s === "monmaster" ? await runFile(db, o, MONMASTER_URL, "FR", mapMonMaster) : s === "susa" ? await runSusa(db, o) : s === "konfo" ? await runKonfo(db, o) : s === "wahl" ? await runWahl(db, o) : s === "dbh" ? await runDbh(db, o) : await runPolon(db, o);
       const { systemId } = await import("../auto.js");
       const sync = await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
       Object.assign(last, sync);

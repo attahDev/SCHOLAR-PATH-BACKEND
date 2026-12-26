@@ -7,6 +7,7 @@ import { mapCricos } from "../src/sources/registers/cricos.js";
 import { mapSusa, readSusa } from "../src/sources/registers/sweden.js";
 import { mapKonfo, readKonfo } from "../src/sources/registers/finland.js";
 import { mapWahl, readWahl } from "../src/sources/registers/austria.js";
+import { mapDbh } from "../src/sources/registers/norway.js";
 import { mapScorecardSchool } from "../src/sources/registers/scorecard.js";
 import { runRegisters, isDue, registerStatus } from "../src/sources/registers/run.js";
 import { autoPublishAll } from "../src/sources/auto.js";
@@ -176,6 +177,9 @@ const card = (name: string, uni: string, kind: string, slug: string) => `<h2>${n
 const listing = `<h2>Filterkriterien</h2><select><option>Universit&auml;t Wien</option></select>${card("Informatik", "Universit&#228;t Salzburg", "Masterstudium", "36-informatik")}${card("Architektur", "Universit&#228;t Innsbruck", "Bachelorstudium", "60-architektur")}${card("Recht", "Universit&#228;t Wien", "Universit&auml;tslehrgang", "7-recht")}`;
 const at = mapWahl(await readWahl(async () => listing)).items;
 check("Austrian listings are read without doctorates or short courses", at.length === 2 && at[0].record.title === "Master's in Informatik" && at[0].record.fieldSlug === "computer-science", JSON.stringify(at));
+const dbhRow = (code: string, name: string, level: string, to: string) => ({ Institusjonskode: "1110", Institusjonsnavn: "Universitetet i Oslo", Studieprogramkode: code, Studieprogramnavn: name, "Nivåkode": level, Studiepoeng: "120", "NUS-kode": "755401", "Engelsk navn": "", "Tilbys til": to });
+const no = mapDbh([dbhRow("A", "Informatikk", "M2", "99999"), dbhRow("B", "Gammel", "M2", "20203"), dbhRow("C", "Kurs", "LN", "")], n => n, 2026).items;
+check("Norwegian programmes that are still open are read", no.length === 1 && no[0].record.title === "Master's in Informatikk" && no[0].record.fieldSlug === "computer-science" && no[0].record.program.durationMonths === 24, JSON.stringify(no));
 check("Swedish master's programmes are kept and courses left out", se.items.length === 1, JSON.stringify(se.stats));
 const one = se.items[0].record;
 check("they carry the school, language and next deadline", one.university.name === "Uppsala University" && one.program.language === "English" && one.program.durationMonths === 24 && one.deadlines[0].closesOn === "2027-01-15" && one.fieldSlug === "computer-science", JSON.stringify(one));
