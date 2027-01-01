@@ -21,7 +21,7 @@ const csv = [H,
   "00026A,University of Sydney,000002B,Bachelor of Nursing,Bachelor Degree,No,0603 Nursing,156,$0.00,No"].join("\n");
 const school = { id: 100, school: { name: "Alpha State University", city: "Austin", school_url: "alpha.edu", ownership: 1 }, latest: { cost: { tuition: { out_of_state: 31000 } }, programs: { cip_4_digit: [{ code: "1101", title: "Computer Science", credential: { level: 5 } }] } } };
 process.env.COLLEGE_SCORECARD_API_KEY = "k";
-await runRegisters(db, { fetchText: async () => csv, fetchPage: async (_k, p) => ({ results: p === 0 ? [school] : [], total: 1 }), sleep: async () => {} });
+await runRegisters(db, { fetchHtml: async () => { throw new Error("off"); }, fetchForm: async () => { throw new Error("off"); }, fetchText: async () => csv, fetchPage: async (_k, p) => ({ results: p === 0 ? [school] : [], total: 1 }), sleep: async () => {} });
 await autoPublishAll(db, 60000);
 const sys = await systemId(db);
 const manual = { type: "program", title: "MSc Data Science", degreeLevel: "master", fieldSlug: "data-science", countryIso2: "DE",

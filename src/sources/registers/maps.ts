@@ -62,6 +62,9 @@ export function cip(value: string): string | null {
 }
 
 const ISCEDF: Record<string, string> = {
+  "0112": "teacher-training", "0113": "teacher-training", "0114": "teacher-training", "0421": "law", "0522": "environmental-science",
+  "0721": "food-science", "0811": "agricultural-science", "0812": "horticulture", "0921": "social-work", "0922": "social-work",
+  "1014": "sports-science-general", "1022": "public-health", "1031": "security-studies", "1032": "security-studies", "1041": "transport-logistics",
   "0211": "film-media", "0212": "graphic-design", "0213": "fine-arts", "0214": "fine-arts", "0215": "music", "0221": "theology", "0222": "history", "0223": "philosophy",
   "0231": "modern-languages", "0232": "literature", "0311": "economics", "0312": "political-science", "0313": "psychology", "0314": "sociology", "0321": "journalism", "0322": "library-information-science",
   "0411": "accounting", "0412": "finance", "0413": "business-administration", "0414": "marketing", "0511": "biology", "0512": "biochemistry", "0521": "environmental-science",

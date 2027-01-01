@@ -7,16 +7,18 @@ import { mapCricos, CRICOS_URL } from "./cricos.js";
 import { mapScorecardSchool, fetchScorecardPage } from "./scorecard.js";
 import { mapDuo, mapMur, mapPolon, mapMonMaster, mapUk, fetchPolonPage, DUO_URL, MUR_URL, MONMASTER_URL, UK_FILE } from "./eu.js";
 import { readSusa, mapSusa, fetchSusaPage, type SusaPage } from "./sweden.js";
-import { politeGet } from "../fetch.js";
+import { politeGet, politePost } from "../fetch.js";
 import { readWahl, mapWahl, WAHL_URL, type WahlPage } from "./austria.js";
 import { mapDbh, fetchDbh, type DbhGet } from "./norway.js";
 import { readKonfo, mapKonfo, fetchKonfoPage, type KonfoPage } from "./finland.js";
+import { mapTaiwan, taiwanTotal, TAIWAN_URL } from "./taiwan.js";
+import { mapKorea, koreaForm, koreaPages, KOREA_URL } from "./korea.js";
 import type { Mapped, MapStats, ResolveUni } from "./types.js";
 import { syncExisting, toLight, type Light } from "./sync.js";
 
-export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon" | "monmaster" | "uk" | "susa" | "konfo" | "wahl" | "dbh";
-export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon", "monmaster", "uk", "susa", "konfo", "wahl", "dbh"];
-export const LABEL: Record<Source, string> = { cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes", monmaster: "France: Mon Master", uk: "United Kingdom: Discover Uni (HESA, CC BY 4.0)", susa: "Sweden: Susa-navet (Skolverket)", konfo: "Finland: Studyinfo (Opintopolku)", wahl: "Austria: studienwahl.at", dbh: "Norway: DBH (HK-dir, NLOD 2.0)" };
+export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon" | "monmaster" | "uk" | "susa" | "konfo" | "wahl" | "dbh" | "studyintaiwan" | "studyinkorea";
+export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon", "monmaster", "uk", "susa", "konfo", "wahl", "dbh", "studyintaiwan", "studyinkorea"];
+export const LABEL: Record<Source, string> = { studyintaiwan: "Taiwan: Study in Taiwan programme list", studyinkorea: "South Korea: Study in Korea courses in English", cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes", monmaster: "France: Mon Master", uk: "United Kingdom: Discover Uni (HESA, CC BY 4.0)", susa: "Sweden: Susa-navet (Skolverket)", konfo: "Finland: Studyinfo (Opintopolku)", wahl: "Austria: studienwahl.at", dbh: "Norway: DBH (HK-dir, NLOD 2.0)" };
 const FLAG = "register_imports";
 const EVERY_DAYS = 30;
 
@@ -28,7 +30,7 @@ const getFlag = async (db: Db): Promise<All> => (await db.query(`select value fr
 const putFlag = (db: Db, v: All) => db.query(`insert into app_flags (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [FLAG, JSON.stringify(v)]);
 const patch = async (db: Db, s: Source, p: Partial<State>) => { const all = await getFlag(db); all[s] = { ...all[s], ...p }; await putFlag(db, all); };
 
-export interface Deps { fetchDbh?: DbhGet; fetchWahl?: WahlPage; fetchKonfo?: KonfoPage; fetchSusa?: SusaPage; fetchPolon?: (token: string | null) => Promise<{ results: any[]; token: string | null }>; fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date }
+export interface Deps { fetchDbh?: DbhGet; fetchWahl?: WahlPage; fetchKonfo?: KonfoPage; fetchSusa?: SusaPage; fetchPolon?: (token: string | null) => Promise<{ results: any[]; token: string | null }>; fetchText?: (url: string) => Promise<string>; fetchPage?: (key: string, page: number) => Promise<{ results: any[]; total: number }>; sleep?: (ms: number) => Promise<void>; now?: Date; fetchHtml?: (url: string) => Promise<string>; fetchForm?: (url: string, form: string) => Promise<string> }
 
 const keyFor = (s: Source) => (s === "scorecard" ? process.env.COLLEGE_SCORECARD_API_KEY ?? "" : "ok");
 
@@ -140,6 +142,52 @@ async function runSusa(db: Db, d: Deps) {
   return finish(db, items, stats);
 }
 
+async function runTaiwan(db: Db, d: Deps): Promise<{ last: Last; light: Light[] }> {
+  const get = d.fetchHtml ?? (async (u: string) => (await politeGet(u)).body);
+  const resolve = await resolver(db, "TW");
+  const stats: MapStats = { rows: 0, mapped: 0, skipped: {} };
+  let staged = 0, mapped = 0, failed = 0;
+  for (let p = 1, pages = 1; p <= pages; p++) {
+    let html: string;
+    try { html = await get(`${TAIWAN_URL}?p=${p}`).catch(() => get(`${TAIWAN_URL}?p=${p}`)); }
+    catch (e) {
+      if (p === 1 || ++failed > 10) throw e;
+      continue;
+    }
+    const items = mapTaiwan(html, p, resolve, stats);
+    if (p === 1) {
+      if (!items.length) throw new Error("Study in Taiwan returned no programmes. The page layout may have changed.");
+      pages = Math.min(500, Math.ceil(taiwanTotal(html) / 10) || 1);
+    }
+    staged += await stageBatch(db, items); mapped += items.length;
+  }
+  return { last: { rows: stats.rows, mapped: stats.mapped, staged, existing: mapped - staged, skipped: stats.skipped }, light: [] };
+}
+
+async function runKorea(db: Db, d: Deps): Promise<{ last: Last; light: Light[] }> {
+  const post = d.fetchForm ?? (async (u: string, f: string) => (await politePost(u, f)).body);
+  const all = process.env.KOREA_ALL === "true";
+  const resolve = await resolver(db, "KR");
+  const stats: MapStats = { rows: 0, mapped: 0, skipped: {} };
+  let staged = 0, mapped = 0, failed = 0;
+  for (let p = 1, pages = 1; p <= pages; p++) {
+    const get = () => post(KOREA_URL, koreaForm(p, all));
+    let html: string;
+    try { html = await get().catch(get); }
+    catch (e) {
+      if (p === 1 || ++failed > 20) throw e;
+      continue;
+    }
+    const items = mapKorea(html, resolve, stats, all);
+    if (p === 1) {
+      if (!stats.rows) throw new Error("Study in Korea returned no courses. The page layout or search form may have changed.");
+      pages = Math.min(1500, koreaPages(html) || 1);
+    }
+    staged += await stageBatch(db, items); mapped += items.length;
+  }
+  return { last: { rows: stats.rows, mapped: stats.mapped, staged, existing: mapped - staged, skipped: stats.skipped }, light: [] };
+}
+
 const running = new Set<Source>();
 
 export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Promise<Record<string, string>> {
@@ -153,11 +201,11 @@ export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Pr
       await patch(db, s, { startedAt: now.toISOString(), attemptAt: now.toISOString(), requested: false });
       const { last, light } = s === "cricos" ? await runCricos(db, o) : s === "scorecard" ? await runScorecard(db, o)
         : s === "duo" ? await runFile(db, o, DUO_URL, "NL", mapDuo) : s === "mur" ? await runFile(db, o, MUR_URL, "IT", mapMur) : s === "uk" ? await runFile(db, { ...o, fetchText: o.fetchText ?? (async (p: string) => gunzipSync(await readFile(p)).toString("utf8")) }, UK_FILE, "GB", mapUk)
-        : s === "monmaster" ? await runFile(db, o, MONMASTER_URL, "FR", mapMonMaster) : s === "susa" ? await runSusa(db, o) : s === "konfo" ? await runKonfo(db, o) : s === "wahl" ? await runWahl(db, o) : s === "dbh" ? await runDbh(db, o) : await runPolon(db, o);
+        : s === "monmaster" ? await runFile(db, o, MONMASTER_URL, "FR", mapMonMaster) : s === "susa" ? await runSusa(db, o) : s === "konfo" ? await runKonfo(db, o) : s === "wahl" ? await runWahl(db, o) : s === "dbh" ? await runDbh(db, o) : s === "studyintaiwan" ? await runTaiwan(db, o) : s === "studyinkorea" ? await runKorea(db, o) : await runPolon(db, o);
       const { systemId } = await import("../auto.js");
-      const sync = await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
+      const sync = s === "studyintaiwan" || s === "studyinkorea" ? {} : await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
       Object.assign(last, sync);
-      await patch(db, s, { completedAt: new Date().toISOString(), error: null, last });
+      await patch(db, s, { completedAt: (o.now ?? new Date()).toISOString(), error: null, last });
       out[s] = `staged ${last.staged}`;
     } catch (e: any) {
       await patch(db, s, { error: String(e?.message ?? e).slice(0, 400) });

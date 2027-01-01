@@ -69,7 +69,7 @@ async function wait(host: string): Promise<void> {
   if (gap > 0) await new Promise(r => setTimeout(r, gap));
 }
 
-async function rawGet(url: string, accept: string, onHop?: (u: URL) => Promise<void>): Promise<{ res: Response; url: string }> {
+async function rawGet(url: string, accept: string, onHop?: (u: URL) => Promise<void>, form?: string): Promise<{ res: Response; url: string }> {
   let cur = new URL(url);
   for (let hop = 0; hop < 5; hop++) {
     await assertPublic(cur);
@@ -77,7 +77,7 @@ async function rawGet(url: string, accept: string, onHop?: (u: URL) => Promise<v
     await wait(cur.host);
     let res: Response;
     try {
-      res = await fetch(cur, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "user-agent": agent(), accept } });
+      res = await fetch(cur, { redirect: "manual", signal: AbortSignal.timeout(15000), headers: { "user-agent": agent(), accept, ...(form === undefined ? {} : { "content-type": "application/x-www-form-urlencoded" }) }, method: form === undefined ? "GET" : "POST", body: form });
     } catch { throw new FetchError("NET", `Could not reach ${cur.host}`); }
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       cur = new URL(res.headers.get("location")!, cur);
@@ -101,10 +101,12 @@ async function rulesFor(u: URL): Promise<Rule[]> {
 
 export interface Page { url: string; type: string; body: string }
 
-export async function politeGet(url: string): Promise<Page> {
+export const politePost = (url: string, form: string) => politeGet(url, form);
+
+export async function politeGet(url: string, form?: string): Promise<Page> {
   const { res, url: finalUrl } = await rawGet(url, "text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.5", async u => {
     if (!robotsAllows(await rulesFor(u), u.pathname + u.search)) throw new FetchError("ROBOTS", `${u.host} asks bots not to read this page`);
-  });
+  }, form);
   if (!res.ok) throw new FetchError("HTTP", `HTTP ${res.status}`, res.status);
   const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
   if (!/^(text\/(html|xml|plain)|application\/(xhtml\+xml|xml))$/.test(type)) throw new FetchError("TYPE", `Unsupported content type ${type || "unknown"}`);
