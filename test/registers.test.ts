@@ -8,6 +8,8 @@ import { mapSusa, readSusa } from "../src/sources/registers/sweden.js";
 import { mapKonfo, readKonfo } from "../src/sources/registers/finland.js";
 import { mapWahl, readWahl } from "../src/sources/registers/austria.js";
 import { mapDbh } from "../src/sources/registers/norway.js";
+import { mapCapes, AREAS } from "../src/sources/registers/brazil.js";
+import { mapLithuania, GROUPS } from "../src/sources/registers/lithuania.js";
 import { mapScorecardSchool } from "../src/sources/registers/scorecard.js";
 import { runRegisters, isDue, registerStatus } from "../src/sources/registers/run.js";
 import { autoPublishAll } from "../src/sources/auto.js";
@@ -199,5 +201,24 @@ check("Korean courses are read from the search results", kr.length === 2 && kr[0
 check("only courses in English are asked for", new URLSearchParams(sent).get("englDvr")!.includes("Above 90%") && new URLSearchParams(sent).get("menu") === "학과");
 const krp = await autoPublishAll(db, 60000);
 check("Korean courses publish", krp.published >= 2, JSON.stringify(krp));
+const br = mapCapes(`AN_BASE;SG_ENTIDADE_ENSINO;NM_ENTIDADE_ENSINO;CD_PROGRAMA_IES;NM_PROGRAMA_IES;NM_AREA_AVALIACAO;NM_GRAU_PROGRAMA;DS_SITUACAO_PROGRAMA;NM_MUNICIPIO_PROGRAMA_IES
+2023;USP;UNIVERSIDADE DE SAO PAULO;1;ANTIGO;CIÊNCIA DA COMPUTAÇÃO;MESTRADO;EM FUNCIONAMENTO;X
+2024;USP;UNIVERSIDADE DE SAO PAULO;2;COMPUTACAO;CIÊNCIA DA COMPUTAÇÃO;MESTRADO/DOUTORADO;EM FUNCIONAMENTO;SAO PAULO
+2024;USP;UNIVERSIDADE DE SAO PAULO;3;DIREITO;DIREITO;DOUTORADO;EM FUNCIONAMENTO;SAO PAULO
+2024;USP;UNIVERSIDADE DE SAO PAULO;4;HISTORIA;HISTÓRIA;MESTRADO;DESATIVADO;SAO PAULO`);
+check("only this year's open master's are taken from Brazil", br.items.length === 1 && br.items[0].record.fieldSlug === "computer-science", JSON.stringify(br.stats));
+const brSlugs = new Set((await q(`select slug from fields`)).map((r: any) => r.slug));
+check("every Brazilian field exists", AREAS.every(a => brSlugs.has(a[1])), JSON.stringify(AREAS.map(a => a[1]).filter(v => !brSlugs.has(v))));
+
+const ltRows = `prg_pavad_lt,prg_pavad_en,stud_pakopa_en,prg_isreg_data,prg_reg_inst_lt,prg_reg_inst_en,prg_reg_inst_tipas,stud_sritis_en,prg_apimtis_kred
+Informatika,Informatics,Second cycle studies,,Vilniaus universitetas,Vilnius University,Universitetas,Information and Communication Technologies (ICT‘s),120.0
+Sena,Old,Second cycle studies,2020-01-01,Vilniaus universitetas,Vilnius University,Universitetas,Law,90.0
+Kinas,Film Art,First cycle studies,,Akademija,Academy,Universitetas,Arts,240.0`;
+const lt = mapLithuania(ltRows);
+check("only open Lithuanian master's are taken", lt.items.length === 1, JSON.stringify(lt.stats));
+check("they use the English name and length", lt.items[0].record.title === "Master's in Informatics" && lt.items[0].record.program.durationMonths === 24 && lt.items[0].record.university.name === "Vilnius University", JSON.stringify(lt.items[0].record));
+const ltSlugs = new Set((await q(`select slug from fields`)).map((r: any) => r.slug));
+check("every Lithuanian field exists", Object.values(GROUPS).every(v => ltSlugs.has(v)), JSON.stringify(Object.values(GROUPS).filter(v => !ltSlugs.has(v))));
+
 console.log(`\n${total - bad}/${total} passed`);
 if (bad) process.exit(1);

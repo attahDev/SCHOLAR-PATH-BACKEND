@@ -13,12 +13,14 @@ import { mapDbh, fetchDbh, type DbhGet } from "./norway.js";
 import { readKonfo, mapKonfo, fetchKonfoPage, type KonfoPage } from "./finland.js";
 import { mapTaiwan, taiwanTotal, TAIWAN_URL } from "./taiwan.js";
 import { mapKorea, koreaForm, koreaPages, KOREA_URL } from "./korea.js";
+import { mapCapes, fetchCapes } from "./brazil.js";
+import { mapLithuania, AIKOS_URL } from "./lithuania.js";
 import type { Mapped, MapStats, ResolveUni } from "./types.js";
 import { syncExisting, toLight, type Light } from "./sync.js";
 
-export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon" | "monmaster" | "uk" | "susa" | "konfo" | "wahl" | "dbh" | "studyintaiwan" | "studyinkorea";
-export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon", "monmaster", "uk", "susa", "konfo", "wahl", "dbh", "studyintaiwan", "studyinkorea"];
-export const LABEL: Record<Source, string> = { studyintaiwan: "Taiwan: Study in Taiwan programme list", studyinkorea: "South Korea: Study in Korea courses in English", cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes", monmaster: "France: Mon Master", uk: "United Kingdom: Discover Uni (HESA, CC BY 4.0)", susa: "Sweden: Susa-navet (Skolverket)", konfo: "Finland: Studyinfo (Opintopolku)", wahl: "Austria: studienwahl.at", dbh: "Norway: DBH (HK-dir, NLOD 2.0)" };
+export type Source = "cricos" | "scorecard" | "duo" | "mur" | "polon" | "monmaster" | "uk" | "susa" | "konfo" | "wahl" | "dbh" | "studyintaiwan" | "studyinkorea" | "capes" | "aikos";
+export const SOURCES: Source[] = ["cricos", "scorecard", "duo", "mur", "polon", "monmaster", "uk", "susa", "konfo", "wahl", "dbh", "studyintaiwan", "studyinkorea", "capes", "aikos"];
+export const LABEL: Record<Source, string> = { studyintaiwan: "Taiwan: Study in Taiwan programme list", studyinkorea: "South Korea: Study in Korea courses in English", cricos: "Australia: CRICOS register of courses", scorecard: "United States: College Scorecard", duo: "Netherlands: DUO programme register", mur: "Italy: MUR degree courses", polon: "Poland: POL-on study programmes", monmaster: "France: Mon Master", uk: "United Kingdom: Discover Uni (HESA, CC BY 4.0)", susa: "Sweden: Susa-navet (Skolverket)", konfo: "Finland: Studyinfo (Opintopolku)", wahl: "Austria: studienwahl.at", dbh: "Norway: DBH (HK-dir, NLOD 2.0)", capes: "Brazil: CAPES postgraduate programmes (CC BY)", aikos: "Lithuania: study programme register (data.gov.lt)" };
 const FLAG = "register_imports";
 const EVERY_DAYS = 30;
 
@@ -201,7 +203,7 @@ export async function runRegisters(db: Db, o: Deps & { only?: Source } = {}): Pr
       await patch(db, s, { startedAt: now.toISOString(), attemptAt: now.toISOString(), requested: false });
       const { last, light } = s === "cricos" ? await runCricos(db, o) : s === "scorecard" ? await runScorecard(db, o)
         : s === "duo" ? await runFile(db, o, DUO_URL, "NL", mapDuo) : s === "mur" ? await runFile(db, o, MUR_URL, "IT", mapMur) : s === "uk" ? await runFile(db, { ...o, fetchText: o.fetchText ?? (async (p: string) => gunzipSync(await readFile(p)).toString("utf8")) }, UK_FILE, "GB", mapUk)
-        : s === "monmaster" ? await runFile(db, o, MONMASTER_URL, "FR", mapMonMaster) : s === "susa" ? await runSusa(db, o) : s === "konfo" ? await runKonfo(db, o) : s === "wahl" ? await runWahl(db, o) : s === "dbh" ? await runDbh(db, o) : s === "studyintaiwan" ? await runTaiwan(db, o) : s === "studyinkorea" ? await runKorea(db, o) : await runPolon(db, o);
+        : s === "monmaster" ? await runFile(db, o, MONMASTER_URL, "FR", mapMonMaster) : s === "susa" ? await runSusa(db, o) : s === "konfo" ? await runKonfo(db, o) : s === "wahl" ? await runWahl(db, o) : s === "dbh" ? await runDbh(db, o) : s === "studyintaiwan" ? await runTaiwan(db, o) : s === "studyinkorea" ? await runKorea(db, o) : s === "capes" ? await runFile(db, { ...o, fetchText: o.fetchText ?? (() => fetchCapes()) }, "capes", "BR", mapCapes) : s === "aikos" ? await runFile(db, o, AIKOS_URL, "LT", mapLithuania) : await runPolon(db, o);
       const { systemId } = await import("../auto.js");
       const sync = s === "studyintaiwan" || s === "studyinkorea" ? {} : await syncExisting(db, s, light, state?.last?.mapped, await systemId(db)).catch(e => { console.error(`Register sync ${s} failed:`, e?.message); return { updated: 0, retired: 0, retireNote: "Updating existing courses failed. It will be retried next month." }; });
       Object.assign(last, sync);
