@@ -5,6 +5,7 @@ import { loadOpportunityBundle, type OpportunityBundle } from "./opportunityBund
 import { evaluateRequirement, gateByVerification, type Outcome } from "./requirements.js";
 import { computeFit, computeNetCost, fieldRelations, type Fit } from "./fit.js";
 import { activeConfig } from "./config.js";
+import { weigh } from "./wishes.js";
 
 export type Eligibility = "Eligible" | "Potentially Eligible" | "Not Eligible" | "Unknown";
 export interface EvidenceItem { polarity: "positive" | "warning" | "negative"; text: string; userValue?: string; reqValue?: string; unconfirmed?: boolean }
@@ -102,6 +103,9 @@ export async function computeDecision(db: Db, userId: string, opportunityId: num
       evidence.push({ polarity: d.outcome === "unmet" ? "negative" : d.unconfirmed || d.outcome === "unknown" ? "warning" : "positive", text: d.text, unconfirmed: d.unconfirmed });
   }
 
+  const wish = weigh(p, o);
+  if (eligibility !== "Not Eligible") evidence.push(...wish.notes);
+
   const W = cfg.weights;
   const parts: Array<[number | null, number]> = [
     [fit.Academic.score, W.academic + W.course], [fit.Geographic.score, W.geographic], [fit.Financial.score, W.financial],
@@ -113,7 +117,7 @@ export async function computeDecision(db: Db, userId: string, opportunityId: num
   const urgency = o.deadlineDays != null && o.deadlineDays >= 0 && o.deadlineDays <= cfg.thresholds.deadline_urgency_days ? 4 : 0;
   const hardRows = detail.filter(d => d.strictness === "hard");
   const verifiedBonus = hardRows.length ? 5 * hardRows.filter(d => d.verified).length / hardRows.length : 0;
-  const rankKey = excludedReason ? -1000 : TIER[eligibility] * 1000 + avg + urgency + verifiedBonus;
+  const rankKey = excludedReason ? -1000 : TIER[eligibility] * 1000 + avg + urgency + verifiedBonus + wish.points;
 
   return { userId, opportunityId, profileVersion: p.profileVersion, configVersion: cfg.version, eligibility, eligibilityDetail: detail, fit, evidence, netCostEur: net, netCostMinEur: netMin, costBasis, excludedReason, rankKey };
 }

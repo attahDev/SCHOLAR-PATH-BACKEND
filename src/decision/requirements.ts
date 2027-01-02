@@ -72,7 +72,11 @@ export async function evaluateRequirement(db: Db, r: ReqRow, p: ProfileBundle, i
       return { req: r, raw: v.value ? "met" : "unknown", userValue: "English-taught degree claimed", reqValue: v.value ? "accepted" : "not confirmed accepted",
         text: v.value ? "Your English-taught degree may be accepted in place of a test" : "Whether an English-taught degree is accepted here is unclear" };
     }
-    case "min_work_years": return { req: r, raw: "unknown", text: "Work experience not yet tracked in your profile", userValue: "—", reqValue: `${v.value} years` };
+    case "min_work_years": {
+      if (p.workYears == null) return { req: r, raw: "unknown", text: "Add your work experience to your profile to check this", userValue: "—", reqValue: `${v.value} years` };
+      const enough = p.workYears >= Number(v.value);
+      return { req: r, raw: enough ? "met" : "unmet", userValue: `${p.workYears} years`, reqValue: `${v.value} years`, text: enough ? "You have enough work experience" : "This asks for more work experience than you have" };
+    }
     case "required_document": return { req: r, raw: "unknown", text: `Requires: ${String(v.doc).replace(/_/g, " ")}`, userValue: "—", reqValue: v.doc };
     case "prerequisite_subjects": {
       const rows = (await db.query(`select id, slug from subject_taxonomy where slug = any($1::text[])`, [v.subjects ?? []])).rows;

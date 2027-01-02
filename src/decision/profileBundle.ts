@@ -20,6 +20,8 @@ export interface ProfileBundle {
   heldLevel: string | null;
   enrolledLevel: string | null;
   hasResearchProposal: boolean;
+  workYears: number | null; studyMode: string | null; deliveryPref: string | null; careerInterests: string | null;
+  monthlyBudget: number | null; startBy: string | null; englishTestOn: string | null;
 }
 
 export async function loadProfileBundle(db: Db, userId: string): Promise<ProfileBundle> {
@@ -63,7 +65,7 @@ export async function loadProfileBundle(db: Db, userId: string): Promise<Profile
     acceptable: pl.filter((r: any) => r.role === "acceptable").map((r: any) => r.country_id),
     excluded: pl.filter((r: any) => r.role === "excluded").map((r: any) => r.country_id),
   };
-  const prefs = (await db.query(`select * from preferences where user_id=$1`, [userId])).rows[0];
+  const prefs = (await db.query(`select *, start_by::text as start_text, english_test_on::text as test_text from preferences where user_id=$1`, [userId])).rows[0];
   const research = (await db.query(`select has_proposal from research_profile where user_id=$1`, [userId])).rows[0];
 
   return {
@@ -73,5 +75,8 @@ export async function loadProfileBundle(db: Db, userId: string): Promise<Profile
     maxAnnualTotalEur: prefs?.max_annual_total_eur != null ? Number(prefs.max_annual_total_eur) : null,
     availableFundsEur: prefs?.available_funds_eur != null ? Number(prefs.available_funds_eur) : null,
     targetDegreeLevel: prefs?.target_degree_level ?? null, heldLevel, enrolledLevel, hasResearchProposal: research?.has_proposal ?? false,
+    workYears: prefs?.work_years != null ? Number(prefs.work_years) : null, studyMode: prefs?.study_mode ?? null, deliveryPref: prefs?.delivery_pref ?? null,
+    careerInterests: prefs?.career_interests ?? null, monthlyBudget: prefs?.monthly_living_budget_eur != null ? Number(prefs.monthly_living_budget_eur) : null,
+    startBy: prefs?.start_text ?? null, englishTestOn: prefs?.test_text ?? null,
   };
 }

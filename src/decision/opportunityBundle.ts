@@ -8,7 +8,7 @@ export interface OpportunityBundle {
   id: number; type: "program" | "scholarship"; title: string; countryId: number; fieldId: number; degreeLevel: string;
   tuitionEur: number | null; livingEur: number | null; fundingType: "full" | "partial" | "waiver" | "stipend" | "assistantship" | "none";
   fundingAmountEur: number | null; fundingStatus: VStatus;
-  requirements: ReqRow[];
+  requirements: ReqRow[]; delivery?: string | null; studyMode?: string | null;
   closesOn: string | null; deadlineStatus: VStatus; deadlineDays: number | null; rolling: boolean; closed: boolean; livingKnown: boolean; livingMinEur: number | null; livingBasis: "opportunity" | "country" | null;
 }
 
@@ -53,7 +53,7 @@ export async function loadOpportunityBundle(db: Db, opportunityId: number, now =
     tuitionEur: pd?.tuition_amount != null ? yearly(Number(pd.tuition_amount), pd.tuition_currency, pd.tuition_period, pd.duration_months) : (sd ? 0 : null),
     livingEur: livingMid, livingMinEur: livingMin, livingBasis,
     fundingType, fundingAmountEur: sd?.amount == null ? null : sd.amount_period === "month" ? yearly(Number(sd.amount), sd.currency, "month", null) : toEur(Number(sd.amount), sd.currency), fundingStatus: statusOf(cur, "opportunity", opportunityId, "funding"),
-    requirements, closesOn: chosen?.closes_text ?? null, deadlineStatus, deadlineDays, rolling: !!chosen?.rolling,
+    requirements, delivery: pd?.delivery ?? null, studyMode: pd?.study_mode ?? null, closesOn: chosen?.closes_text ?? null, deadlineStatus, deadlineDays, rolling: !!chosen?.rolling,
     closed: dls.length > 0 && open.length === 0, livingKnown: livingMid != null,
   };
 }
