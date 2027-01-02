@@ -7,3 +7,9 @@ create table page_texts (
   fetched_at timestamptz not null,
   error text
 );
+
+create table crawl_texts (
+  url text primary key,
+  body bytea not null,
+  fetched_at timestamptz not null
+);

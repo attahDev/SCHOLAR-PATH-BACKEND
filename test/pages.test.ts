@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
-import { detailsFor, pageText, pick } from "../src/catalog/details.js";
+import { detailsFor, keepText, pageText, pick } from "../src/catalog/details.js";
 
 const db = new PGlite() as any;
 await migrate(db, fileURLToPath(new URL("../db/migrations", import.meta.url)));
@@ -29,5 +29,9 @@ check("the saved copy is reused", again.status === "ready" && reads === 1 && cal
 const later = await detailsFor(db, llm, Number(id), get, new Date(Date.now() + 40 * 864e5));
 check("an unchanged page costs no AI call", later.status === "ready" && reads === 2 && calls === 1);
 
+const other = (await db.query(`insert into opportunities (university_id, type, title, country_id, field_id, degree_level, status, application_url, source_id, dedupe_key) select university_id, type, 'MSc Saved', country_id, field_id, degree_level, status, 'https://uni.example/saved', source_id, 'saved' from opportunities where id = $1 returning id`, [id])).rows[0].id;
+await keepText(db, "https://uni.example/saved", html);
+const kept = await detailsFor(db, llm, Number(other), get);
+check("text kept by the crawler is used without fetching again", kept.status === "ready" && reads === 2, JSON.stringify(kept));
 console.log(`${total - failures}/${total} passed`);
 process.exit(failures ? 1 : 0);

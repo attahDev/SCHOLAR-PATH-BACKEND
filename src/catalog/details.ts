@@ -53,6 +53,12 @@ function clean(raw: string, text: string): Section[] {
   })).filter((s: Section) => s.heading && s.points.length);
 }
 
+export async function keepText(db: Db, url: string, html: string, now = new Date()): Promise<void> {
+  const text = pageText(html);
+  if (text.length < 400) return;
+  await db.query(`insert into crawl_texts (url, body, fetched_at) values ($1,$2,$3) on conflict (url) do update set body = $2, fetched_at = $3`, [url, gzipSync(text), now.toISOString()]);
+}
+
 const busy = new Map<number, Promise<Details>>();
 
 export function detailsFor(db: Db, llm: Llm | null, id: number, get = async (u: string) => (await politeGet(u)).body, now = new Date()): Promise<Details> {
@@ -87,7 +93,9 @@ async function load(db: Db, llm: Llm | null, id: number, get: (u: string) => Pro
     let text: string, hash: string;
     try {
       const kept = old?.url === url && old.body && !old.summary && !old.error;
-      text = kept ? gunzipSync(Buffer.from(old.body)).toString() : pageText(await get(url));
+      const crawled = kept || old?.summary ? undefined : (await db.query(`select body from crawl_texts where url = $1 and fetched_at > $2`, [url, new Date(now.getTime() - KEEP).toISOString()])).rows[0];
+      const body = kept ? old.body : crawled?.body;
+      text = body ? gunzipSync(Buffer.from(body)).toString() : pageText(await get(url));
     } catch (e: any) { failure = String(e?.message ?? e); continue; }
     if (text.length < 400) { failure = "The page has almost no text"; continue; }
     hash = createHash("sha256").update(text).digest("hex");

@@ -1,3 +1,4 @@
+import { keepText } from "../catalog/details.js";
 import type { Db } from "../db.js";
 import type { Llm } from "../ai/types.js";
 import { enqueue } from "../jobs.js";
@@ -226,6 +227,7 @@ export async function checkPage(db: Db, id: number, deps: Deps): Promise<Outcome
     return added ? "discovered" : "unchanged";
   }
 
+  await keepText(db, w.url, page.body, now);
   const text = htmlToText(page.body);
   const hash = hashText(text);
   if (hash === w.content_hash) {
