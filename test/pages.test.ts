@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { fileURLToPath } from "node:url";
 import { migrate } from "../src/migrate.js";
-import { detailsFor, keepText, pageText, pick } from "../src/catalog/details.js";
+import { detailsFor, keepText, pageText, pick, allow, sweep } from "../src/catalog/details.js";
 
 const db = new PGlite() as any;
 await migrate(db, fileURLToPath(new URL("../db/migrations", import.meta.url)));
@@ -33,5 +33,25 @@ const other = (await db.query(`insert into opportunities (university_id, type, t
 await keepText(db, "https://uni.example/saved", html);
 const kept = await detailsFor(db, llm, Number(other), get);
 check("text kept by the crawler is used without fetching again", kept.status === "ready" && reads === 2, JSON.stringify(kept));
+const copy = async (name: string, url: string | null, kind: string) => {
+  const src = (await db.query(`insert into sources (url, source_type, tier, domain) values ($1,$2,1,'gov.example') returning id`, [`https://gov.example/data#${name}`, kind])).rows[0].id;
+  return Number((await db.query(`insert into opportunities (university_id, type, title, country_id, field_id, degree_level, status, application_url, source_id, dedupe_key) select university_id, type, $2, country_id, field_id, degree_level, status, $3, $4, $2 from opportunities where id = $1 returning id`, [id, name, url, src])).rows[0].id);
+};
+const dataset = await copy("dataset", null, "government");
+const skipped = await detailsFor(db, llm, dataset, get);
+check("a dataset link is not read", skipped.status === "unavailable" && reads === 2 && calls === 2, JSON.stringify(skipped));
+const odd = await copy("odd", "https://uni.example/odd", "government");
+const no = { gen: async () => { calls++; return JSON.stringify({ relevant: false }); } };
+await detailsFor(db, no, odd, get);
+await detailsFor(db, no, odd, get, new Date(Date.now() + 5 * 864e5));
+check("an unrelated page is not tried again for a month", reads === 3 && calls === 3, `${reads} ${calls}`);
+const capped = await detailsFor(db, llm, await copy("capped", "https://uni.example/capped", "government"), get, new Date(), async () => false);
+check("no AI call once the limit is reached", capped.status === "later" && calls === 3, JSON.stringify(capped));
+const user = (await db.query(`insert into users (email, password_hash) values ('a@example.com','x') returning id`)).rows[0].id;
+const tries: boolean[] = [];
+for (let i = 0; i < 11; i++) tries.push(await allow(db, user));
+check("each user gets ten new summaries a day", tries.filter(Boolean).length === 10);
+await sweep(db, new Date(Date.now() + 40 * 864e5));
+check("old page text is cleared", (await db.query(`select (select count(*) from crawl_texts)::int + (select count(*) from page_texts where body is not null)::int as n`)).rows[0].n === 0);
 console.log(`${total - failures}/${total} passed`);
 process.exit(failures ? 1 : 0);

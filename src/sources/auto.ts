@@ -6,6 +6,7 @@ import { queueDue } from "./watch.js";
 import { refreshStatus } from "../catalog/verification.js";
 import { aiLeft, countCalls, paced } from "../ai/usage.js";
 import { translateTitles } from "../catalog/translate.js";
+import { sweep } from "../catalog/details.js";
 import { runRegisters } from "./registers/run.js";
 import { autoConfig } from "./config.js";
 import type { Llm } from "../ai/types.js";
@@ -250,6 +251,7 @@ export async function autoLoop(db: Db, llm: Llm | null): Promise<never> {
       const seed = await seedDue(db);
       const result = await autoRound(db, llm, { seed, minutes: seed ? 5 : 60, registers: true });
       console.log("Auto round:", result);
+      await sweep(db).catch(e => console.error("Clearing old page text failed:", e?.message));
       const spare = Math.min(autoConfig.translationsPerRound, await aiLeft(db, autoConfig.aiPerDay));
       const words = paced(countCalls(db, llm), autoConfig.aiGapSeconds * 1000);
       if (words && spare > 0) await translateTitles(db, words, spare).then(n => n && console.log(`Translated ${n} titles`)).catch(e => console.error("Translating titles failed:", e?.message));

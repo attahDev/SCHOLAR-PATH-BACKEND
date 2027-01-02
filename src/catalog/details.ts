@@ -8,6 +8,9 @@ import { AppsError } from "../apps/common.js";
 const DAY = 864e5;
 const KEEP = 30 * DAY;
 const ROOM = 16000;
+const EACH = 10;
+const ALL = 40;
+const OFF_TOPIC = "The page is not about this programme";
 const KEY = /overview|about|programm?e|course|curricul|module|structure|learn|study|requirement|admission|eligib|entry|apply|application|document|deadline|date|fee|tuition|cost|fund|scholar|benefit|cover|award|career|outcome|language|duration/i;
 
 export interface Section { heading: string; points: string[] }
@@ -61,32 +64,49 @@ export async function keepText(db: Db, url: string, html: string, now = new Date
 
 const busy = new Map<number, Promise<Details>>();
 
-export function detailsFor(db: Db, llm: Llm | null, id: number, get = async (u: string) => (await politeGet(u)).body, now = new Date()): Promise<Details> {
+export async function allow(db: Db, user: string, now = new Date()): Promise<boolean> {
+  const day = now.toISOString().slice(0, 10);
+  const used = (await db.query(`select coalesce(sum(n) filter (where user_id = $1), 0)::int as mine, coalesce(sum(n), 0)::int as total from detail_reads where day = $2`, [user, day])).rows[0];
+  if (used.mine >= EACH || used.total >= ALL) return false;
+  await db.query(`insert into detail_reads (user_id, day, n) values ($1, $2, 1) on conflict (user_id, day) do update set n = detail_reads.n + 1`, [user, day]);
+  return true;
+}
+
+export async function sweep(db: Db, now = new Date()): Promise<void> {
+  const old = new Date(now.getTime() - KEEP).toISOString();
+  await db.query(`delete from crawl_texts where fetched_at < $1`, [old]);
+  await db.query(`update page_texts set body = null where body is not null and fetched_at < $1`, [old]);
+  await db.query(`delete from detail_reads where day < $1`, [old.slice(0, 10)]);
+}
+
+export function detailsFor(db: Db, llm: Llm | null, id: number, get = async (u: string) => (await politeGet(u)).body, now = new Date(), may: () => Promise<boolean> = async () => true): Promise<Details> {
   let run = busy.get(id);
   if (!run) {
-    run = load(db, llm, id, get, now).finally(() => busy.delete(id));
+    run = load(db, llm, id, get, now, may).finally(() => busy.delete(id));
     busy.set(id, run);
   }
   return run;
 }
 
-async function load(db: Db, llm: Llm | null, id: number, get: (u: string) => Promise<string>, now: Date): Promise<Details> {
+async function load(db: Db, llm: Llm | null, id: number, get: (u: string) => Promise<string>, now: Date, may: () => Promise<boolean>): Promise<Details> {
   const o = (await db.query(
-    `select o.title, o.application_url, s.url as source_url, u.name as school from opportunities o
+    `select o.title, o.application_url, s.url as source_url, s.source_type, u.name as school from opportunities o
        left join sources s on s.id = o.source_id left join universities u on u.id = o.university_id
       where o.id = $1 and o.status in ('active','expired')`, [id])).rows[0];
   if (!o) throw new AppsError("NOT_FOUND", "Opportunity not found");
-  const urls = [...new Set([o.application_url, o.source_url].filter(Boolean))] as string[];
+  const listed = o.source_type === "government" && o.source_url?.includes("#") ? null : o.source_url;
+  const urls = [...new Set([o.application_url, listed].filter(Boolean))] as string[];
+  if (!urls.length) return { status: "unavailable", sections: [] };
   const old = (await db.query(`select url, body, hash, summary, fetched_at, error from page_texts where opportunity_id = $1`, [id])).rows[0];
   const at = old ? new Date(old.fetched_at) : null;
   const saved = (): Details => ({ status: "ready", url: old.url, sections: old.summary, fetchedAt: at!.toISOString() });
   if (old?.summary && now.getTime() - at!.getTime() < KEEP) return old.summary.length ? saved() : { status: "unavailable", sections: [] };
-  if (old?.error && now.getTime() - at!.getTime() < DAY) return { status: "unavailable", sections: [] };
+  if (old?.error && now.getTime() - at!.getTime() < (old.error === OFF_TOPIC ? KEEP : DAY)) return { status: "unavailable", sections: [] };
 
   const save = (url: string, text: string | null, hash: string | null, summary: Section[] | null, error: string | null) => db.query(
     `insert into page_texts (opportunity_id, url, body, hash, summary, fetched_at, error) values ($1,$2,$3,$4,$5,$6,$7)
      on conflict (opportunity_id) do update set url=$2, body=$3, hash=$4, summary=$5, fetched_at=$6, error=$7`,
-    [id, url, text === null ? null : gzipSync(text), hash, summary === null ? null : JSON.stringify(summary), now.toISOString(), error]);
+    [id, url, text === null || summary !== null ? null : gzipSync(text), hash, summary === null ? null : JSON.stringify(summary), now.toISOString(), error]);
 
   let failure = "No page to read";
   for (const url of urls) {
@@ -100,15 +120,15 @@ async function load(db: Db, llm: Llm | null, id: number, get: (u: string) => Pro
     if (text.length < 400) { failure = "The page has almost no text"; continue; }
     hash = createHash("sha256").update(text).digest("hex");
     if (old?.hash === hash && old.summary?.length) { await save(url, text, hash, old.summary, null); return { status: "ready", url, sections: old.summary, fetchedAt: now.toISOString() }; }
-    if (!llm) return { status: "later", sections: [] };
+    if (!llm || !(await may())) return { status: "later", sections: [] };
     let sections: Section[];
     try { sections = clean(await llm.gen(SYSTEM, `${o.title}${o.school ? ` at ${o.school}` : ""}\nPage address: ${url}\n\n${pick(text)}`, true, 2000), text); }
     catch { await save(url, text, hash, null, null); return { status: "later", sections: [] }; }
     await save(url, text, hash, sections, null);
     if (sections.length) return { status: "ready", url, sections, fetchedAt: now.toISOString() };
-    failure = "The page is not about this programme";
+    failure = OFF_TOPIC;
   }
   if (old?.summary?.length) return saved();
-  await save(urls[0] ?? "", null, null, null, failure.slice(0, 200));
+  await save(urls[0], null, null, null, failure.slice(0, 200));
   return { status: "unavailable", sections: [] };
 }
